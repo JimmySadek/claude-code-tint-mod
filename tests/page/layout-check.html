@@ -32,7 +32,7 @@
   const REPOS = { alpha: ['#1E3A8A', '🔷'], beta: ['#F2D16B', '🌻'] }
   const ROOMS = { a: 'alpha', a2: 'alpha', b: 'beta' }
   const SIX = '<div data-cds="ChatComposer" class="wrap"><div class="box"><div contenteditable="true">Type here</div></div><div class="tools">tools</div></div>'
-  const page = ({ mode = 'dark', vars = mode === 'dark' ? DARK : LIGHT, talk = '', composer = SIX, rowKey = 'code:', panel = 'epitaxy-chat-panel' } = {}) => `<!doctype html>
+  const page = ({ mode = 'dark', vars = mode === 'dark' ? DARK : LIGHT, talk = '', composer = SIX, rowKey = 'code:', panel = 'epitaxy-chat-panel', around = '' } = {}) => `<!doctype html>
 <html data-mode="${mode}"><head><meta charset="utf-8"><style>
   :root { ${Object.entries(vars).map(([name, value]) => `${name}: ${value};`).join(' ')} --cds-page-bg: var(--cds-surface-0); --cds-clay: #d97757 }
   html, body { height: 100% }
@@ -41,7 +41,7 @@
   main { flex: 1; display: flex; gap: 9px; padding: 9px; min-width: 0 }
   .win { flex: 1; display: flex; flex-direction: column; min-width: 110px; border-radius: 10px; background: var(--cds-surface-1) }
   .head { padding: 6px 8px; color: var(--cds-text-secondary) }
-  .talk { flex: 1; padding: 8px; color: var(--cds-text-muted) }
+  .talk { flex: 1; padding: 8px; color: var(--cds-text-muted); background: var(--epitaxy-transcript-surface, transparent) }
   .epitaxy-prompt { padding: 8px }
   .wrap { display: flex; flex-direction: column; gap: 4px }
   .box { border-radius: 12px; padding: 8px; background: var(--cds-surface-3) }
@@ -56,13 +56,14 @@
   <div class="group/section"><div data-row-key="label:project-/Users/me/beta"><span>beta</span></div>
     <div data-row-key="${rowKey}b"><div class="group"><span data-row-label><span class="truncate">Beta · First</span></span></div></div></div>
 </nav>
-<main>${['a', 'b'].map(sid => `
+<main${around}>${['a', 'b'].map(sid => `
   <div class="win ${panel}"><div class="head" data-session-id="${sid}">header</div><div class="talk"${talk}>Muted words of the conversation</div><div class="epitaxy-prompt">${composer}</div></div>`).join('')}
 </main></body></html>`
 
   const CASES = {
     'dark': ['Healthy, dark: two repos side by side', {}],
     'light': ['Healthy, light', { mode: 'light' }],
+    'around': ['Healthy: the conversation takes its fill from a variable set around the windows (as 6.x does)', { around: ' style="--epitaxy-transcript-surface: #151515"' }],
     'tint': ['Changed: the conversation has a fill of its own, so the tint cannot show', { talk: ' style="background: #151515"' }],
     'colors': ['Changed: the app\'s color variables are gone', { vars: {} }],
     'sidebar': ['Changed: the sidebar names its rows another way', { rowKey: 'thread:' }],
@@ -143,6 +144,11 @@
       check(`${key}: the repo name "${name}" is colored and reads (4.5)`, !!heading.style.color && ratio(css(heading, 'color'), side) >= 4.5, `${heading.style.color} ${heading.style.color && ratio(css(heading, 'color'), side).toFixed(2)}`)
     }
   }
+
+  // The conversation's own background, set around the windows: tinted like the rest (2.0.0 left it
+  // in the app's color, so a window was tinted on its top bar only).
+  const talks = [...frames.around.doc.querySelectorAll('.talk')].map(el => css(el))
+  check('fill set around the windows: each conversation shows its window\'s tint', health('around').length === 0 && talks.every(color => color !== rgb('#151515')) && talks[0] !== talks[1], `${health('around')} | ${talks.join(' ')}`)
 
   // Changed pages: the part is left alone, the rest is drawn, one line says so.
   check('tint cannot show: no window keeps a tint', health('tint').join() === 'tint' && count('tint', '[data-wt-tint]') === 0, `${health('tint')} | ${count('tint', '[data-wt-tint]')} tinted`)

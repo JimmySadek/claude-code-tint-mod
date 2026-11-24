@@ -138,9 +138,11 @@
   const blend = (a, b, t) => { const B = rgb(b); return hex(rgb(a).map((v, i) => v + (B[i] - v) * t)) }   // t: 0 = a, 1 = b
   // The app's own colors, read from the page on every repaint and never written here: Claude
   // desktop 2.x was a warm grey (#1F1E1D), 6.x is near black (#0B0B0B), and the next one may be
-  // anything. A hidden probe outside every window takes each of the app's variables as its
-  // background; a 1-pixel canvas turns what the page answers (rgb, oklch, color-mix...) into
-  // #RRGGBB. A variable the app no longer has answers "transparent": null here.
+  // anything. Each of the app's color variables is read where it counts (the page for the
+  // sidebar, the box around a window for that window: the app can give a variable another value
+  // there). A hidden probe outside every window takes the value as its background, and a 1-pixel
+  // canvas turns what the page answers (rgb, oklch, color-mix...) into #RRGGBB. A variable the
+  // app does not have there, or a see-through color: null.
   const probe = Object.assign(document.createElement('i'), { id: 'window-tint-probe', hidden: true })
   document.body.append(probe)
   const dab = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
@@ -163,15 +165,37 @@
     return out
   }
   const solid = css => paintOf(css)[0]                       // #RRGGBB of a fully opaque color, else null
-  const SURFACES = ['--cds-surface-0', '--cds-surface-1', '--cds-surface-2', '--cds-surface-3', '--cds-page-bg', '--epitaxy-transcript-surface']
+  // CDS: the design system's surfaces, which the app sets anew on boxes inside a window, so a
+  // tinted window overrides them on every box in it (see the style sheet). OWN: the conversation's
+  // own background, set once around the windows and passed down: overridden on the window alone,
+  // so a box inside that sets its own (from the CDS ones) keeps doing so.
+  const CDS = ['--cds-surface-0', '--cds-surface-1', '--cds-surface-2', '--cds-surface-3', '--cds-page-bg', '--cds-surface-panel']
+  const OWN = ['--epitaxy-transcript-surface']
+  const SURFACES = [...CDS, ...OWN]
   const TEXTS = ['--cds-text-primary', '--cds-text-secondary', '--cds-text-muted']
-  const readApp = () => {
-    const read = name => { probe.style.backgroundColor = `var(${name})`; return solid(getComputedStyle(probe).backgroundColor) }
-    const surfaces = Object.fromEntries(SURFACES.map(name => [name, read(name)]))
-    const texts = TEXTS.map(read).filter(Boolean)
+  // One value, as the page understands it. Kept for one repaint only: a value like
+  // light-dark(...) answers differently after a change of mode.
+  const hexCache = new Map()
+  const hexOf = value => {
+    if (!value) return null
+    if (hexCache.has(value)) return hexCache.get(value)
     probe.style.backgroundColor = ''
+    probe.style.backgroundColor = value
+    const out = probe.style.backgroundColor ? solid(getComputedStyle(probe).backgroundColor) : null
+    hexCache.set(value, out)
+    return out
+  }
+  const surfacesAt = el => {
+    const look = getComputedStyle(el)
+    return Object.fromEntries(SURFACES.map(name => [name, hexOf(look.getPropertyValue(name).trim())]))
+  }
+  const readApp = () => {
+    hexCache.clear()
+    const look = getComputedStyle(document.body)
+    const surfaces = surfacesAt(document.body)
+    const texts = TEXTS.map(name => hexOf(look.getPropertyValue(name).trim())).filter(Boolean)
     // No text variable left: the color the page itself writes in.
-    if (texts.length === 0) texts.push(...[solid(getComputedStyle(document.body).color)].filter(Boolean))
+    if (texts.length === 0) texts.push(...[solid(look.color)].filter(Boolean))
     return { surfaces, texts, ground: surfaces['--cds-surface-0'] ?? surfaces['--cds-page-bg'] }
   }
   let app = readApp()
@@ -535,13 +559,13 @@
   // bottom area has its own background (it follows the app's variables), or none of the app's
   // surfaces is behind it: nothing is painted there.
   const behind = new WeakMap()
-  const behindOf = (dock, info) => {
+  const behindOf = (dock, info, surfaces) => {
     // A fill this script gave the bottom area at the last paint is not the app's: looked past.
     const isOurs = !!touched.get(dock)?.has('background-color')
     let el = isOurs ? dock.parentElement : dock, color = null
     for (; el && !color; el = color ? el : el.parentElement) color = solid(getComputedStyle(el).backgroundColor)
     if (el === dock && color) return null
-    const own = Object.values(app.surfaces).filter(Boolean)
+    const own = Object.values(surfaces).filter(Boolean)
     // The app's own color as it is, else the one found before (two surfaces can share a tint),
     // else the surface whose tint this is.
     const found = own.find(each => each === color) ?? behind.get(dock) ?? own.find(each => [FOCUSED, OTHER].some(weight => wash(info, weight, each) === color))
@@ -569,11 +593,12 @@
   // Everything this script sets is recorded, so turning it off puts the page back.
   const style = Object.assign(document.createElement('style'), { id: 'window-tint' })
   document.head.append(style)
-  // A tinted window takes each of the app's surface variables from this script's own (--wt-s0,
-  // --wt-s1... in the order of SURFACES), only those the app has now (see readApp).
+  // A tinted window takes each of the design system's surface variables from this script's own
+  // (--wt-s0, --wt-s1... in the order of CDS), only those the app has now (see readApp). A
+  // window without one of them (--wt-s… not set there) keeps the app's value for it.
   const sheet = names => `
     [data-wt-tint], [data-wt-tint] * {
-      ${names.map(name => `${name}: var(--wt-s${SURFACES.indexOf(name)}) !important;`).join('\n      ')}
+      ${names.map(name => `${name}: var(--wt-s${CDS.indexOf(name)}) !important;`).join('\n      ')}
     }
     [data-wt-win], [data-wt-win] * { --cds-clay: var(--wt-accent) !important; }   /* Claude's orange: loading dots, its mark */
     [data-wt-win] [data-cds="WorkingMark"] { filter: var(--wt-dots) !important; }   /* drawn in a fixed orange: turned by a filter */
@@ -616,12 +641,14 @@
     for (const mark of MARKS) el.removeAttribute(mark)
     touched.delete(el)
   }
-  // Each of the app's surfaces in a window's tint (info), or as the app has it (info null).
-  const SURFACE_VARS = SURFACES.map((_, i) => `--wt-s${i}`)
-  const tint = (el, info, weight) => {
+  // Each of a window's surfaces (see surfacesAt) in its tint (info), or as the app has it (info
+  // null): the CDS ones through --wt-s…, the OWN ones set directly.
+  const SURFACE_VARS = SURFACES.map((name, i) => (i < CDS.length ? `--wt-s${i}` : name))
+  const tint = (el, surfaces, info, weight) => {
     SURFACES.forEach((name, i) => {
-      const own = app.surfaces[name]
+      const own = surfaces[name]
       if (own) set(el, SURFACE_VARS[i], info ? wash(info, weight, own) : own)
+      else if (touched.get(el)?.has(SURFACE_VARS[i])) unset(el, SURFACE_VARS[i])
     })
   }
   const untint = el => {
@@ -739,7 +766,7 @@
       return say()
     }
     pass('colors')
-    const names = SURFACES.filter(name => app.surfaces[name]).join()
+    const names = CDS.filter(name => app.surfaces[name]).join()
     if (names !== sheetNames) style.textContent = sheet((sheetNames = names).split(',').filter(Boolean))
     // A fresh reading when it says what was confirmed (its boxes are the ones on the page now),
     // else the confirmed one: the app may be between two boxes this very moment.
@@ -774,7 +801,9 @@
     for (const panel of windows.keys()) {
       const slot = slotOf(panel)
       const dock = dockOf(panel)
-      layout.set(panel, { ...slot, isStatic: getComputedStyle(slot.host).position === 'static', dock, under: dock ? behindOf(dock, windows.get(panel)) : null, input: inputOf(panel) })
+      // The window's surfaces as the app has them: read on the box around it, outside its tint.
+      const surfaces = surfacesAt(panel.parentElement ?? document.body)
+      layout.set(panel, { ...slot, isStatic: getComputedStyle(slot.host).position === 'static', dock, surfaces, under: dock ? behindOf(dock, windows.get(panel), surfaces) : null, input: inputOf(panel) })
     }
     // A message box with no box around the place you type: no input is colored (see inputOf).
     const isInputKnown = [...layout.values()].every(each => each.input !== undefined)
@@ -783,15 +812,15 @@
     const washes = new Map()   // window -> the colors its tint gives the app's surfaces
 
     for (const [panel, info] of windows) {
-      const { host, room, isStatic, dock, under } = layout.get(panel)
+      const { host, room, isStatic, dock, under, surfaces } = layout.get(panel)
       const input = isInputKnown ? layout.get(panel).input : null
       sizes?.observe(panel)
       const isFocused = panel === focus
       const weight = isFocused ? FOCUSED : OTHER
       panel.setAttribute('data-wt-win', '')
       panel.setAttribute('data-wt-tint', '')
-      tint(panel, info, weight)
-      washes.set(panel, new Set(Object.values(app.surfaces).filter(Boolean).map(own => wash(info, weight, own))))
+      tint(panel, surfaces, info, weight)
+      washes.set(panel, new Set(Object.values(surfaces).filter(Boolean).map(own => wash(info, weight, own))))
       // Loading dots and Claude's mark: the repo's full color (no number shade), so they stand out.
       const dot = isDark() ? blend(info.color, '#FFFFFF', 0.15) : info.color
       set(panel, '--wt-accent', dot)
@@ -819,13 +848,13 @@
 
       // Bottom area: the app's colors; the text input inside it keeps the window's tint.
       if (dock) {
-        tint(dock, null)
+        tint(dock, surfaces, null)
         if (under) set(dock, 'background-color', under)
         else if (touched.get(dock)?.has('background-color')) unset(dock, 'background-color')
         seen.add(dock)
       }
       if (input) {
-        tint(input, info, weight)
+        tint(input, surfaces, info, weight)
         set(input, 'outline', isFocused ? `1.5px solid ${accent(info)}` : 'none')
         set(input, 'box-shadow', isFocused ? `0 0 0 4px ${accent(info)}26` : 'none')
         seen.add(input)
@@ -834,8 +863,8 @@
 
     // The tint, looked at now that it is drawn (see isShown): one window that does not show it
     // and no window keeps it. The ring, the input and the sidebar still say whose window it is.
-    const own = new Set(Object.values(app.surfaces).filter(Boolean))
-    const misses = [...windows.keys()].filter(panel => isShown(panel, washes.get(panel), own, layout.get(panel).dock) === false)
+    const own = panel => new Set([...Object.values(app.surfaces), ...Object.values(layout.get(panel).surfaces)].filter(Boolean))
+    const misses = [...windows.keys()].filter(panel => isShown(panel, washes.get(panel), own(panel), layout.get(panel).dock) === false)
     if (misses.length === 0) pass('tint')
     else {
       fail('tint', 'a tinted window still shows the app\'s own surface color in its conversation')

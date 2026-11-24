@@ -178,7 +178,8 @@
   }), [])
   const tint = attempt('tint', () => (window.__windowTint ? {
     paints: window.__windowTint.paints, windows: window.__windowTint.windows, status: window.__windowTint.status ?? null,
-    marks: Object.fromEntries(['data-wt-tint', 'data-wt-ring', 'data-wt-row', 'data-wt-open', 'data-wt-pill', 'data-wt-icon', 'data-wt-band'].map(mark => [mark, count(`[${mark}]`)])),
+    health: window.__windowTint.health ?? null, notice: window.__windowTint.notice ?? null,
+    marks: Object.fromEntries(['data-wt-win', 'data-wt-tint', 'data-wt-ring', 'data-wt-row', 'data-wt-open', 'data-wt-pill', 'data-wt-icon', 'data-wt-band'].map(mark => [mark, count(`[${mark}]`)])),
   } : null), null)
 
   // Where the keyboard is: the tint rings the window you are in.

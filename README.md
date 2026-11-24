@@ -91,7 +91,7 @@ Updates: when a new version is out, the band says **✨ New version** with an **
 | A second app window has no colors | Each app window runs the script on its own: in that window press **⌥⌘I**, then right-click **tint** → **Run**. |
 | The tint looks doubled or stuck | Reload the app, then run the snippet once. |
 | The app looks wrong after the install | Quit Claude and copy `~/.claude/window-tint/Preferences.backup` back over `~/Library/Application Support/Claude/Preferences`. |
-| The tint stopped working after an app update | Type `/mod_tint css scan`, run it the same way, and [open an issue](../../issues/new/choose) with the report. |
+| The tint stopped working after an app update | The script switches a broken part off and shows one line at the bottom of the app that says what is not drawn. The rest of the app keeps its own look. Type `/mod_tint css scan`, run it the same way, and [open an issue](../../issues/new/choose) with the report. |
 
 <details>
 <summary>🖥️ How the desktop colors work</summary>

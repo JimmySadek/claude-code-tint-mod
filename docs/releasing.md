@@ -27,8 +27,11 @@ The version lives in two files and must be the same in both:
    claude plugin test .
    node --check desktop/tint.js
    node --check desktop/scan.js
+   node tests/page/run.mjs
    python3 -m py_compile helpers/desktop-snippet.py
    ```
+
+   `node tests/page/run.mjs` runs `desktop/tint.js` on mock pages of the app in headless Chromium (the `chrome-headless-shell` that Playwright keeps on your computer; install one with `npx playwright install chromium-headless-shell`). It needs no packages and no server.
 
 5. If `desktop/tint.js` changed, try it in the desktop app: light and dark mode, one window, two windows side by side, and opening or closing a side panel. Run it twice to check that the second run repaints cleanly (still on, nothing doubled).
 6. Merge to `main`, then tag and publish:
@@ -50,8 +53,12 @@ Then restart Claude Code. If `desktop/tint.js` changed, they run `/mod_tint css`
 
 ## When a desktop app update breaks the tint
 
-The tint relies on a few parts of the app's page (listed at the top of `desktop/tint.js`). An app update can rename them.
+The tint relies on a few parts of the app's page (listed at the top of `desktop/tint.js`). An app update can rename them. The script notices this by itself: it switches the broken part off, leaves the app's own look there, and shows one line on the page that names what is not drawn (see The self-check in [how-it-works.md](how-it-works.md)).
 
-1. Run `/mod_tint css scan` and paste the scan into the app's DevTools console. It changes nothing; it copies a report.
-2. Compare the report with the selectors at the top of `desktop/tint.js`.
-3. Fix the selectors, check as above, and release a **patch** version. Note the app version you tested in the changelog.
+To repair it:
+
+1. Run `/mod_tint css scan` and paste the scan into the app's DevTools Console. It changes nothing on the page. It copies a snapshot of the page's layout to the clipboard: boxes, classes, colors and style sheets. Conversation text is replaced by "x" letters.
+2. Save the snapshot to a file in a gitignored folder (it holds your sidebar titles). `tests/page/replica.mjs` redraws it outside the app, so the script can be run and looked at without the app.
+3. Read what the snapshot says under `tint`: `health` names the parts the self-check switched off, and why.
+4. Fix `desktop/tint.js`, and add the new layout to a page check in `tests/page/` so the old script fails on it and the new one passes.
+5. Check as above and release a **patch** version. Note the app version you tested in the changelog.

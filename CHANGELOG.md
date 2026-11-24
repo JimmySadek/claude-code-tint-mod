@@ -2,6 +2,24 @@
 
 All notable changes to this mod. Versions follow [semantic versioning](https://semver.org/) as described in [docs/releasing.md](docs/releasing.md).
 
+## [Unreleased]
+
+Repair of the desktop tint for Claude desktop 6.28899.6. Not released yet, and not yet proven in the real app.
+
+### Fixed
+- **A changed app layout no longer leaves a half-drawn tint.** On Claude desktop 6.28899.6 the 2.0.0 script tinted the top bar but not the conversation, and drew a square outline around the message box. The script now checks each part it needs at every repaint, and checks the result on the page. A part that fails is switched off as a whole: the app's own look stays there.
+- **Text stays readable on a tinted window.** The tint is now the app's own surface color with a little of the repository's hue and a small step in lightness, and the step is taken back until the app's text keeps a contrast of 4.5 (or what the app itself has, when that is lower). On the mock of the new layout, 2.0.0 left muted text at 4.29 and 3.77.
+- **Repository names in the sidebar stay readable.** A name in its repository's color is moved in lightness until it has a contrast of 4.5 on the sidebar. 2.0.0 drew a dark blue name at 1.49 on the dark sidebar.
+- **The outline sits on the message box itself.** The box is found by its shape, the rounded box drawn around the text input, and no longer by a class name of the app.
+
+### Added
+- **One plain line when something is off.** A part that stays off for three seconds puts one line at the bottom of the app: what is not drawn, and that the Claude app changed its layout. The same words end the script's answer in the Console. The × hides the line until it changes.
+- **Page checks without the app.** `node tests/page/run.mjs` runs `desktop/tint.js` on mock pages in headless Chromium: light and dark, a healthy page, and one page per broken part. 2.0.0 fails 19 to 20 of the checks in `tests/page/layout-check.html`; this script passes all of them.
+- **Scan, version 2.** `/mod_tint css scan` now copies a snapshot that can be redrawn outside the app (`tests/page/replica.mjs`), with conversation text replaced by "x" letters. It also records which parts the self-check switched off.
+
+### Changed
+- **No app color is written into the script.** The surface and text colors are read from the page at every repaint, per window, so a new palette of the app needs no new script.
+
 ## [2.0.0] - 2026-11-10
 
 Tint now only colors your windows. It no longer names sessions. **1.14.0 is the last version with naming.** If you rely on it, stay on 1.14.0, or let whatever starts your sessions name them.

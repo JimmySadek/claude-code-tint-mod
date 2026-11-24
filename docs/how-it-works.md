@@ -52,8 +52,25 @@ What it looks for in the app's page (measured on Claude desktop 2.26454, October
 | Its sidebar row | `[data-row-key="code:<session id>"]`; the highlight is the row's `.group` box (a thread nested under another has none: its label's nearest rounded box) |
 | The message box | `[data-cds="ChatComposer"]`, its text input `.bg-surface-3` |
 | Loading dots / Claude's mark | `[data-cds="WorkingMark"]` / `svg[data-cds="Spark"]` |
-| Colors | the app's `--cds-surface-*` and `--cds-clay` variables |
+| Colors | the app's own colors, read from the page at every repaint: `--cds-surface-0` to `-3`, `--cds-page-bg`, `--cds-surface-panel`, the three `--cds-text-*` colors and `--cds-clay`. No color of the app is written into the script. |
 | Which repository a thread is under | the sidebar: a repo heading is `[data-row-key^="label:project-"]`, in the same `group/section` box as its threads |
+
+### The self-check
+
+An app update can rename any part in the table above. The script checks every part it needs at each repaint, and it checks the result too: after tinting a window it reads back whether the window's surfaces really changed. A part that fails is switched off as a whole. The app's own look stays there, and nothing is drawn half.
+
+| Part | What is checked | When it fails |
+|---|---|---|
+| The app's colors | The surface and text colors can be read from the page | Nothing is drawn |
+| The session windows | The page still has windows the script can find | Nothing is drawn |
+| The soft tint | A tinted window's surfaces changed on the page | No window is tinted. Rings and sidebar colors stay. |
+| The message box | The box is found by its shape: the rounded box drawn around the text input | No outline. The tint and the ring stay. |
+| The sidebar | Thread rows and repository headings are found | No sidebar colors. Windows stay tinted. |
+| The script itself | A repaint that throws is tried once more | Everything it drew is removed |
+
+A part that stays off for three seconds puts one line at the bottom of the page: what is not drawn, and that the Claude app changed its layout. The same words end the answer line in the Console. `window.__windowTint.health` lists the parts that are off and why.
+
+How the tint keeps text readable: a window's tint is the app's own surface color with a little of the repository's hue and a small step in lightness (lighter in dark mode, darker in light mode). If the app's text would fall under a contrast of 4.5 on it (or under what the app itself has, when that is lower), the lightness step is taken back until it does not. Repository names and thread titles in the sidebar are moved in lightness the same way.
 
 Where a repository's color comes from:
 

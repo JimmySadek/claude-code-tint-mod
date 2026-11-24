@@ -10,6 +10,7 @@
 //   - the window you are in (your last click or keyboard there, see FOCUS): a ring just outside its edge with a soft glow, a tint of
 //     its color on the conversation, and a colored text input;
 //   - other open windows: a lighter tint and a thin ring in their own color;
+//   - the tint keeps the app's own lightness, so the app's text reads on it as before (see WASH);
 //   - the bottom area of each window (git bar, toolbar) keeps the app's own colors;
 //   - sidebar: stays neutral; repo names are colored, with the repo's emoji in front;
 //     a thread's title takes a soft shade of its folder's color, and a thread from another
@@ -27,16 +28,22 @@
 // it on a canvas. So a new repo needs no new copy of this script, and a saved DevTools snippet
 // keeps working.
 //
-// Built against Claude desktop 2.26454 (October 2026), measured with desktop/scan.js; the live
-// labels follow Claude desktop 2.42304 (mods drawn in open shadow roots on [data-plugin-drawn]):
+// What it needs from the app's page (first measured on Claude desktop 2.26454 with
+// desktop/scan.js; the live labels follow 2.42304, mods drawn in open shadow roots on
+// [data-plugin-drawn]; the colors and the text input follow 6.28899):
 //   window = .epitaxy-chat-panel, its session = [data-session-id] inside it;
-//   sidebar row = [data-row-key="code:<session id>"], its highlight = the row's .group box
-//     (a thread nested under another: its label's nearest rounded box);
-//   message box = [data-cds="ChatComposer"], its text input = .bg-surface-3;
+//   sidebar row = [data-row-key="code:<session id>"], its title = [data-row-label], its highlight
+//     = the row's .group box (a thread nested under another: its label's nearest rounded box);
+//   message box = [data-cds="ChatComposer"], its text input = the nearest rounded, drawn box
+//     around the place you type (found by its look, not by a class name);
 //   loading dots = [data-cds="WorkingMark"] (drawn in a fixed orange: recolored by a CSS filter),
 //   Claude's mark = svg[data-cds="Spark"] (fill);
-//   colors = the app's --cds-surface-* variables.
-// If an app update breaks it, run desktop/scan.js and compare.
+//   colors = the app's --cds-surface-* and --cds-text-* variables, read from the page on every
+//     repaint (none of the app's colors is written in this script).
+// An app update can change any of these without a word. So the script checks them on every
+// repaint (see HEALTH): a part whose check fails is not drawn at all, the app keeps its own look
+// there, and one plain line on the page says so. Then run desktop/scan.js and compare; the page
+// checks in tests/page/ run this script on mock pages (node tests/page/run.mjs).
 (() => {
   // Already on (an earlier run in this page): start over, so a second Run never leaves it off.
   if (window.__windowTint) window.__windowTint.off()
@@ -129,7 +136,48 @@
   const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
   const hex = c => '#' + c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('')
   const blend = (a, b, t) => { const B = rgb(b); return hex(rgb(a).map((v, i) => v + (B[i] - v) * t)) }   // t: 0 = a, 1 = b
-  const isDark = () => document.documentElement.getAttribute('data-mode') === 'dark'
+  // The app's own colors, read from the page on every repaint and never written here: Claude
+  // desktop 2.x was a warm grey (#1F1E1D), 6.x is near black (#0B0B0B), and the next one may be
+  // anything. A hidden probe outside every window takes each of the app's variables as its
+  // background; a 1-pixel canvas turns what the page answers (rgb, oklch, color-mix...) into
+  // #RRGGBB. A variable the app no longer has answers "transparent": null here.
+  const probe = Object.assign(document.createElement('i'), { id: 'window-tint-probe', hidden: true })
+  document.body.append(probe)
+  const dab = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
+  const paintCache = new Map()
+  const paintOf = css => {   // any CSS color -> [#RRGGBB, alpha 0..1]; [null, 0] for none
+    if (paintCache.has(css)) return paintCache.get(css)
+    let out = [null, 0]
+    try {
+      dab.clearRect(0, 0, 1, 1)
+      dab.fillStyle = '#010203'
+      dab.fillStyle = css
+      if (dab.fillStyle !== '#010203' || /^\s*#010203\s*$/i.test(css)) {
+        dab.fillRect(0, 0, 1, 1)
+        const [r, g, b, a] = dab.getImageData(0, 0, 1, 1).data
+        // The canvas keeps colors times their alpha: a see-through one is only told apart, not read.
+        out = a === 255 ? ['#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase(), 1] : [null, a / 255]
+      }
+    } catch { out = [null, 0] }
+    paintCache.set(css, out)
+    return out
+  }
+  const solid = css => paintOf(css)[0]                       // #RRGGBB of a fully opaque color, else null
+  const SURFACES = ['--cds-surface-0', '--cds-surface-1', '--cds-surface-2', '--cds-surface-3', '--cds-page-bg', '--epitaxy-transcript-surface']
+  const TEXTS = ['--cds-text-primary', '--cds-text-secondary', '--cds-text-muted']
+  const readApp = () => {
+    const read = name => { probe.style.backgroundColor = `var(${name})`; return solid(getComputedStyle(probe).backgroundColor) }
+    const surfaces = Object.fromEntries(SURFACES.map(name => [name, read(name)]))
+    const texts = TEXTS.map(read).filter(Boolean)
+    probe.style.backgroundColor = ''
+    // No text variable left: the color the page itself writes in.
+    if (texts.length === 0) texts.push(...[solid(getComputedStyle(document.body).color)].filter(Boolean))
+    return { surfaces, texts, ground: surfaces['--cds-surface-0'] ?? surfaces['--cds-page-bg'] }
+  }
+  let app = readApp()
+  // Dark or light by what the page shows: the app's page color, not an attribute's spelling
+  // (data-mode is "dark", "light" or "system" by app version).
+  const isDark = () => (app.ground ? luminance(app.ground) < 0.18 : document.documentElement.getAttribute('data-mode') === 'dark')
   // Window shades: window 1 is the repo's own color; windows 2 to 10 move it in OKLCH (perceived
   // lightness, chroma, hue) by one step each, so they look different from each other in light
   // and dark mode, also for very light or dark colors; the 11th wraps to the first. A step:
@@ -178,8 +226,40 @@
   }
   // A window's ring, outline and sidebar bar take its shade; so does its background tint.
   const accent = ({ color, n }) => windowShade(color, n)
-  const wash = ({ color, n }, amount, weight) =>
-    blend(isDark() ? '#1F1E1D' : '#FFFFFF', windowShade(color, n), Math.min(0.6, amount * weight * (isDark() ? 1.6 : 1)))
+  // WASH: a window's tint of one of the app's surfaces. The surface keeps (nearly) its own
+  // lightness and takes the shade's hue: color, not brightness, says whose window it is, so the
+  // app's text reads on it as it did. A grey repo color gives a grey window. The step in
+  // lightness (lighter in dark mode, darker in light) is taken back until every text color of
+  // the app keeps the contrast it had, or 4.5 (WCAG AA) where it had more.
+  const WASH = { dark: { step: 0.045, chroma: 0.055 }, light: { step: -0.03, chroma: 0.032 } }
+  const TEXT_CONTRAST = 4.5
+  const washCache = new Map()
+  const wash = ({ color, n }, weight, ground = app.ground) => {
+    const shade = windowShade(color, n), mode = isDark() ? 'dark' : 'light'
+    const key = `${ground} ${shade} ${weight} ${app.texts.join()}`
+    if (washCache.has(key)) return washCache.get(key)
+    const [L0] = oklch(ground), [, C, H] = oklch(shade), { step, chroma } = WASH[mode]
+    const share = Math.min(1, C / 0.08)
+    const keeps = out => app.texts.every(text => contrast(text, out) >= Math.min(TEXT_CONTRAST, contrast(text, ground)) - 0.01)
+    let out = ground
+    for (let i = 0, L = L0 + step * weight; i < 40; i++, L -= Math.sign(step) * 0.004) {
+      out = fromOklch(Math.min(1, Math.max(0, L)), chroma * share * weight, H)
+      if (keeps(out)) break
+      out = ground   // no lightness works (never seen): the app's own surface
+    }
+    washCache.set(key, out)
+    return out
+  }
+  // FILL: a shade laid over a ground at a strength, for small things with the app's main text on
+  // them (the focused thread's box, a hovered thread). Taken back until that text reads at 4.5.
+  const fill = (shade, amount, ground = app.ground) => {
+    const text = app.texts[0]
+    for (let t = Math.min(0.6, amount * (isDark() ? 1.6 : 1)); t > 0.02; t -= 0.03) {
+      const out = blend(ground, shade, t)
+      if (!text || contrast(text, out) >= TEXT_CONTRAST) return out
+    }
+    return ground
+  }
   const readable = color => (isDark() ? blend(color, '#FFFFFF', 0.3) : color)
   const hsl = hex => {   // [hue 0-360, saturation 0-1, lightness 0-1]
     const [r, g, b] = rgb(hex).map(v => v / 255)
@@ -240,9 +320,12 @@
   // sidebar in this mode. It is moved further from the background until its contrast is at
   // least 4.5 (WCAG AA for text) against each of the app's sidebar and hover backgrounds.
   const SOFT_L = { light: 0.5, dark: 0.8 }, SOFT_C = 0.7, SOFT_MOST_C = 0.13, SOFT_CONTRAST = 4.5
-  // The app's sidebar surfaces, then the darkest (light mode) or lightest (dark mode) hover tint
-  // a saved repo color gives, with room to spare.
-  const BACKS = { light: ['#FFFFFF', '#FAF9F5', '#F0EEE6', '#DDDDDD'], dark: ['#1F1E1D', '#262624', '#30302E', '#44423F'] }
+  // What a thread's title can sit on: the app's own surfaces (read from the page, see readApp),
+  // and one a step toward the text color, for the app's hover and selected fills.
+  const backs = () => {
+    const own = [...new Set(Object.values(app.surfaces).filter(Boolean))]
+    return app.texts[0] && app.ground ? [...own, blend(app.ground, app.texts[0], 0.14)] : own
+  }
   const luminance = color => { const [r, g, b] = rgb(color).map(toLinear); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
   const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
   // hover: the row's own hover tint, checked too (a very pale or bright repo color gives one
@@ -250,16 +333,30 @@
   const softCache = new Map()
   const softText = (color, hover) => {
     const mode = isDark() ? 'dark' : 'light'
-    const key = `${mode} ${color} ${hover ?? ''}`
+    const under = hover ? [...backs(), hover] : backs()
+    const key = `${color} ${under.join()}`
     if (softCache.has(key)) return softCache.get(key)
-    const backs = hover ? [...BACKS[mode], hover] : BACKS[mode]
     const [, C, H] = oklch(color)
     let L = SOFT_L[mode], out = color
-    for (let i = 0; i < 25; i++, L += mode === 'dark' ? 0.01 : -0.01) {
+    for (let i = 0; i < 50 && L >= 0 && L <= 1; i++, L += mode === 'dark' ? 0.01 : -0.01) {
       out = fromOklch(L, Math.min(C * SOFT_C, SOFT_MOST_C), H)
-      if (backs.every(back => contrast(out, back) >= SOFT_CONTRAST)) break
+      if (under.every(back => contrast(out, back) >= SOFT_CONTRAST)) break
     }
     softCache.set(key, out)
+    return out
+  }
+  // A repo's name in its own color, where that reads: on a background it does not reach 4.5
+  // against (a navy name in dark mode, a pale yellow one in light), it is moved away from the
+  // background in lightness only, so it stays that color.
+  const nameCache = new Map()
+  const nameText = color => {
+    const under = backs(), key = `${color} ${under.join()}`
+    if (nameCache.has(key)) return nameCache.get(key)
+    const reads = out => under.every(back => contrast(out, back) >= SOFT_CONTRAST)
+    const [L0, C, H] = oklch(readable(color)), step = isDark() ? 0.01 : -0.01
+    let out = readable(color)
+    for (let L = L0 + step; !reads(out) && L >= 0 && L <= 1; L += step) out = fromOklch(L, C, H)
+    nameCache.set(key, out)
     return out
   }
 
@@ -431,32 +528,67 @@
     }
     return null
   }
-  // The app's own surface colors, read from the page root (never changed by this script).
-  const base = () => {
-    const root = getComputedStyle(document.documentElement)
-    return ['--cds-surface-0', '--cds-surface-1', '--cds-surface-2', '--cds-surface-3'].map(v => root.getPropertyValue(v).trim())
+  // What the app itself shows behind the bottom area: the first solid background from it upward,
+  // as the app has it. Read on a page this script may have tinted already, so a tinted surface is
+  // turned back into the app's own (the tint of a surface is the same every time, see WASH).
+  // Kept per bottom area, for a repaint where the window's shade has just changed. null: the
+  // bottom area has its own background (it follows the app's variables), or none of the app's
+  // surfaces is behind it: nothing is painted there.
+  const behind = new WeakMap()
+  const behindOf = (dock, info) => {
+    // A fill this script gave the bottom area at the last paint is not the app's: looked past.
+    const isOurs = !!touched.get(dock)?.has('background-color')
+    let el = isOurs ? dock.parentElement : dock, color = null
+    for (; el && !color; el = color ? el : el.parentElement) color = solid(getComputedStyle(el).backgroundColor)
+    if (el === dock && color) return null
+    const own = Object.values(app.surfaces).filter(Boolean)
+    // The app's own color as it is, else the one found before (two surfaces can share a tint),
+    // else the surface whose tint this is.
+    const found = own.find(each => each === color) ?? behind.get(dock) ?? own.find(each => [FOCUSED, OTHER].some(weight => wash(info, weight, each) === color))
+    if (found) behind.set(dock, found)
+    return found ?? null
+  }
+  // The text input's own box: the nearest box around the place you type that the app draws
+  // rounded, with a fill, a border or a shadow. Found by how it is drawn, not by a class name:
+  // Claude desktop 2.x named it .bg-surface-3, 6.x does not, and the outline then went on the
+  // square box around the whole message box. null: this window has no message box.
+  // undefined: it has one, but no such box in it (see HEALTH, "input").
+  const TYPING = '[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], textarea, [role="textbox"]'
+  const isDrawnBox = el => {
+    const look = getComputedStyle(el)
+    if (parseFloat(look.borderTopLeftRadius) < 4 || parseFloat(look.borderBottomRightRadius) < 4) return false
+    return paintOf(look.backgroundColor)[1] > 0.02 || (parseFloat(look.borderTopWidth) > 0 && look.borderTopStyle !== 'none') || look.boxShadow !== 'none'
   }
   const inputOf = panel => {
     const composer = panel.querySelector('[data-cds="ChatComposer"]')
-    return composer?.querySelector('.bg-surface-3') ?? composer
+    if (!composer) return null
+    for (let el = composer.querySelector(TYPING); el; el = el === composer ? null : el.parentElement) if (isDrawnBox(el)) return el
+    return undefined
   }
 
   // Everything this script sets is recorded, so turning it off puts the page back.
   const style = Object.assign(document.createElement('style'), { id: 'window-tint' })
   document.head.append(style)
-  style.textContent = `
+  // A tinted window takes each of the app's surface variables from this script's own (--wt-s0,
+  // --wt-s1... in the order of SURFACES), only those the app has now (see readApp).
+  const sheet = names => `
     [data-wt-tint], [data-wt-tint] * {
-      --cds-surface-0: var(--wt-w0) !important;
-      --cds-page-bg:   var(--wt-w0) !important;
-      --cds-surface-1: var(--wt-w1) !important;
-      --cds-surface-2: var(--wt-w2) !important;
-      --cds-surface-3: var(--wt-w3) !important;
-      --epitaxy-transcript-surface: var(--wt-w1) !important;
-      --cds-clay: var(--wt-accent) !important;              /* Claude's orange: loading dots, its mark */
+      ${names.map(name => `${name}: var(--wt-s${SURFACES.indexOf(name)}) !important;`).join('\n      ')}
     }
-    [data-wt-tint] [data-cds="WorkingMark"] { filter: var(--wt-dots) !important; }   /* drawn in a fixed orange: turned by a filter */
-    [data-wt-tint] [data-cds="WorkingMark"], [data-wt-tint] [data-cds="WorkingMark"] * { --cds-clay: #D97757 !important; }   /* the filter starts from orange */
-    [data-wt-tint] svg[data-cds="Spark"] { fill: var(--wt-accent) !important; }
+    [data-wt-win], [data-wt-win] * { --cds-clay: var(--wt-accent) !important; }   /* Claude's orange: loading dots, its mark */
+    [data-wt-win] [data-cds="WorkingMark"] { filter: var(--wt-dots) !important; }   /* drawn in a fixed orange: turned by a filter */
+    [data-wt-win] [data-cds="WorkingMark"], [data-wt-win] [data-cds="WorkingMark"] * { --cds-clay: #D97757 !important; }   /* the filter starts from orange */
+    [data-wt-win] svg[data-cds="Spark"] { fill: var(--wt-accent) !important; }
+    #window-tint-notice {
+      position: fixed; z-index: 2147483001; top: 56px; left: 50%; transform: translateX(-50%); -webkit-app-region: no-drag;
+      display: flex; align-items: center; gap: 10px; box-sizing: border-box; max-width: min(760px, calc(100vw - 32px)); padding: 8px 8px 8px 14px;
+      border-radius: 10px; border: 1px solid var(--cds-border-strong, GrayText); box-shadow: 0 6px 24px rgb(0 0 0 / 0.28);
+      background: var(--cds-surface-3, Canvas); color: var(--cds-text-primary, CanvasText); font: 13px/1.4 system-ui, sans-serif;
+    }
+    #window-tint-notice[hidden] { display: none; }
+    #window-tint-notice button { all: unset; cursor: pointer; padding: 2px 8px; font-size: 16px; line-height: 1; border-radius: 6px; }
+    #window-tint-notice button:hover { background: var(--cds-fill-ghost-hover, rgb(128 128 128 / 0.2)); }
+    #window-tint-notice button:focus-visible { outline: 2px solid currentColor; }
     [data-wt-icon]::before { content: attr(data-wt-icon) "\\00a0"; line-height: 1; }   /* an emoji's own line height would make the row taller */
     [data-wt-ring]::after {
       content: ""; position: absolute; pointer-events: none; z-index: 2147483000;
@@ -468,7 +600,9 @@
     [data-wt-open] .group, [data-wt-open] [data-wt-pill], [data-wt-open][data-wt-pill] { background-color: transparent !important; }
     [data-wt-open] .group:hover, [data-wt-open] [data-wt-pill]:hover, [data-wt-open][data-wt-pill]:hover { background-color: var(--wt-hover) !important; }
     [data-wt-band] :has(> [data-engine-site="AbovePrompt"]) { display: none !important; }`
-  const MARKS = ['data-wt-tint', 'data-wt-icon', 'data-wt-row', 'data-wt-open', 'data-wt-ring', 'data-wt-band', 'data-wt-pill']
+  let sheetNames = ''
+  style.textContent = sheet([])
+  const MARKS = ['data-wt-tint', 'data-wt-win', 'data-wt-icon', 'data-wt-row', 'data-wt-open', 'data-wt-ring', 'data-wt-band', 'data-wt-pill']
   const RING_PROPS = ['position', '--wt-t', '--wt-l', '--wt-r', '--wt-b', '--wt-radius', '--wt-ring-w', '--wt-ring', '--wt-glow']
   const touched = new Map()   // element -> CSS properties set inline
   const set = (el, prop, value) => {
@@ -482,11 +616,87 @@
     for (const mark of MARKS) el.removeAttribute(mark)
     touched.delete(el)
   }
+  // Each of the app's surfaces in a window's tint (info), or as the app has it (info null).
+  const SURFACE_VARS = SURFACES.map((_, i) => `--wt-s${i}`)
   const tint = (el, info, weight) => {
-    set(el, '--wt-w0', wash(info, 0.18, weight))
-    set(el, '--wt-w1', wash(info, 0.14, weight))
-    set(el, '--wt-w2', wash(info, 0.10, weight))
-    set(el, '--wt-w3', wash(info, 0.24, weight))
+    SURFACES.forEach((name, i) => {
+      const own = app.surfaces[name]
+      if (own) set(el, SURFACE_VARS[i], info ? wash(info, weight, own) : own)
+    })
+  }
+  const untint = el => {
+    el.removeAttribute('data-wt-tint')
+    for (const name of SURFACE_VARS) if (touched.get(el)?.has(name)) unset(el, name)
+  }
+
+  // HEALTH: the layout check. This script paints by the layout of the app's page, and an app
+  // update can change that layout without a word (2.x to 6.x did: the tint stayed on the top
+  // bar only, and the input's outline went on a square box around it). So each part is checked
+  // on every repaint, the first one included:
+  //   script   the repaint itself runs to its end (else nothing at all is drawn, see safePaint);
+  //   colors   the app's own page and text colors can be read (else nothing at all is drawn);
+  //   windows  where the page shows sessions, it has the window boxes this script knows;
+  //   tint     a tinted window shows its tint in the middle of its conversation, looked at
+  //            after it is drawn (see isShown);
+  //   input    a message box has a rounded box around the place you type (see inputOf);
+  //   sidebar  the sidebar's thread rows are named by their session and have a title box.
+  // A part whose check fails is not drawn in that repaint, so nothing is half-drawn: there the
+  // app keeps its own look. When it has failed for CHECK_MS (the app may be between two layouts
+  // for a moment), one plain line on the page says so (NOTICE), and so does the Run's answer.
+  // The part comes back by itself when its check passes again.
+  const CHECK_MS = 3000
+  const PARTS = { script: 'every color', colors: 'every color', windows: 'the window colors', tint: 'the window tint', input: 'the colored text box', sidebar: 'the sidebar colors' }
+  const health = new Map()   // part -> { since, why }: the parts whose check fails now
+  let checkTimer = null
+  const pass = part => { health.delete(part); return true }
+  const fail = (part, why) => {
+    const since = health.get(part)?.since ?? Date.now()
+    health.set(part, { since, why })
+    // The page may stay quiet: one more look when the line is due, and none after it.
+    if (!checkTimer && !isOff && Date.now() - since < CHECK_MS) checkTimer = setTimeout(() => { checkTimer = null; soon() }, CHECK_MS + 100)
+    return false
+  }
+  // NOTICE: the one line on the page while a part is off. Its × hides that line until what is
+  // off changes.
+  const notice = Object.assign(document.createElement('div'), { id: 'window-tint-notice', hidden: true })
+  notice.setAttribute('role', 'status')
+  const noticeLine = document.createElement('span')
+  const noticeClose = Object.assign(document.createElement('button'), { type: 'button', textContent: '×', title: 'Hide' })
+  noticeClose.setAttribute('aria-label', 'Hide this notice')
+  notice.append(noticeLine, noticeClose)
+  document.body.append(notice)
+  let closedLine = null
+  noticeClose.addEventListener('click', () => { closedLine = noticeLine.textContent; notice.hidden = true })
+  const listed = words => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`)
+  const offLine = parts => (parts.length === 0 ? ''
+    : parts.includes('colors') || parts.includes('script') ? 'Tint is off: the Claude app changed its layout, so the app keeps its own look. Ask Claude to repair the tint.'
+    : `Tint: the Claude app changed its layout, so ${listed(parts.map(part => PARTS[part]))} ${parts.length > 1 ? 'are' : 'is'} off for now. The rest works. Ask Claude to repair the tint.`)
+  const say = () => {
+    const now = Date.now()
+    const line = offLine([...health].filter(([, each]) => now - each.since >= CHECK_MS).map(([part]) => part))
+    if (noticeLine.textContent !== line) noticeLine.textContent = line
+    if (line === '') closedLine = null
+    const isHidden = line === '' || line === closedLine
+    if (notice.hidden !== isHidden) notice.hidden = isHidden
+  }
+  // Is a window's tint on show? Looked at where you read: five points down the middle of the
+  // window, above its bottom area. At each, the first box with a solid background, from the one
+  // on top down through what it sits in. One of the app's own surface colors there, where this
+  // window's tint should be, is a miss. true: on show. false: at least half the points miss.
+  // null: cannot tell (fewer than two points lie in the window: something covers it).
+  const isShown = (panel, washes, own, dock) => {
+    const box = panel.getBoundingClientRect()
+    const stop = dock ? Math.min(box.bottom, dock.getBoundingClientRect().top) : box.bottom
+    let seen = 0, missed = 0
+    for (const share of [0.2, 0.35, 0.5, 0.65, 0.8]) {
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + (stop - box.top) * share)
+      if (!top || !panel.contains(top)) continue
+      let color = null
+      for (let el = top; el && !color; el = el.parentElement) color = solid(getComputedStyle(el).backgroundColor)
+      seen++
+      if (color && own.has(color) && !washes.has(color)) missed++
+    }
+    return seen < 2 ? null : missed * 2 < seen
   }
   let focus = null, rows = 0, paints = 0, lastWindows = []
   let pills = new Set()   // the thread boxes given a fill or bar by the last paint
@@ -517,6 +727,20 @@
 
   const paint = () => {
     paints++
+    // The app's colors first (see readApp and HEALTH): without them nothing is drawn.
+    app = readApp()
+    if (!app.ground || app.texts.length === 0) {
+      fail('colors', 'the app\'s page or text color cannot be read (--cds-surface-0, --cds-text-primary)')
+      for (const el of [...touched.keys()]) clear(el)
+      pills = new Set()
+      lastWindows = []
+      rows = 0
+      painted = confirmed.text
+      return say()
+    }
+    pass('colors')
+    const names = SURFACES.filter(name => app.surfaces[name]).join()
+    if (names !== sheetNames) style.textContent = sheet((sheetNames = names).split(',').filter(Boolean))
     // A fresh reading when it says what was confirmed (its boxes are the ones on the page now),
     // else the confirmed one: the app may be between two boxes this very moment.
     const reading = readLabels()
@@ -524,6 +748,11 @@
     known = { ...REPOS, ...said.repos }
     Object.assign(rooms, said.rooms)
     repoOfSid = headings()
+    // Sessions on the page but none of the window boxes this script knows: no window is drawn.
+    const boxes = [...document.querySelectorAll('.epitaxy-chat-panel')].filter(visible)
+    const isLost = boxes.length === 0 && [...document.querySelectorAll('[data-session-id]')].some(el => visible(el) && !el.closest('[data-row-key]'))
+    if (isLost) fail('windows', 'sessions on the page, but no .epitaxy-chat-panel around them')
+    else pass('windows')
     const windows = findWindows()
     const open = [...windows.keys()]
     // Your choice (see FOCUS), else the window chosen before while it is open, else the one
@@ -544,17 +773,25 @@
     const layout = new Map()
     for (const panel of windows.keys()) {
       const slot = slotOf(panel)
-      layout.set(panel, { ...slot, isStatic: getComputedStyle(slot.host).position === 'static', dock: dockOf(panel), input: inputOf(panel) })
+      const dock = dockOf(panel)
+      layout.set(panel, { ...slot, isStatic: getComputedStyle(slot.host).position === 'static', dock, under: dock ? behindOf(dock, windows.get(panel)) : null, input: inputOf(panel) })
     }
-    const [s0, s1, s2, s3] = base()
+    // A message box with no box around the place you type: no input is colored (see inputOf).
+    const isInputKnown = [...layout.values()].every(each => each.input !== undefined)
+    if (isInputKnown) pass('input')
+    else fail('input', 'a message box ([data-cds="ChatComposer"]) with no rounded box around its text')
+    const washes = new Map()   // window -> the colors its tint gives the app's surfaces
 
     for (const [panel, info] of windows) {
-      const { host, room, isStatic, dock, input } = layout.get(panel)
+      const { host, room, isStatic, dock, under } = layout.get(panel)
+      const input = isInputKnown ? layout.get(panel).input : null
       sizes?.observe(panel)
       const isFocused = panel === focus
       const weight = isFocused ? FOCUSED : OTHER
+      panel.setAttribute('data-wt-win', '')
       panel.setAttribute('data-wt-tint', '')
       tint(panel, info, weight)
+      washes.set(panel, new Set(Object.values(app.surfaces).filter(Boolean).map(own => wash(info, weight, own))))
       // Loading dots and Claude's mark: the repo's full color (no number shade), so they stand out.
       const dot = isDark() ? blend(info.color, '#FFFFFF', 0.15) : info.color
       set(panel, '--wt-accent', dot)
@@ -575,15 +812,16 @@
         set(host, '--wt-radius', '12px')
       }
       set(host, '--wt-ring-w', isFocused ? '2.5px' : '1px')
-      set(host, '--wt-ring', isFocused ? accent(info) : wash(info, 0.45, 1))
+      set(host, '--wt-ring', isFocused ? accent(info) : blend(app.ground, accent(info), 0.5))
       set(host, '--wt-glow', isFocused ? `${accent(info)}40` : 'transparent')
       rings.add(host)
       seen.add(host)
 
       // Bottom area: the app's colors; the text input inside it keeps the window's tint.
       if (dock) {
-        set(dock, '--wt-w0', s0); set(dock, '--wt-w1', s1); set(dock, '--wt-w2', s2); set(dock, '--wt-w3', s3)
-        set(dock, 'background-color', s1)
+        tint(dock, null)
+        if (under) set(dock, 'background-color', under)
+        else if (touched.get(dock)?.has('background-color')) unset(dock, 'background-color')
         seen.add(dock)
       }
       if (input) {
@@ -594,13 +832,29 @@
       }
     }
 
+    // The tint, looked at now that it is drawn (see isShown): one window that does not show it
+    // and no window keeps it. The ring, the input and the sidebar still say whose window it is.
+    const own = new Set(Object.values(app.surfaces).filter(Boolean))
+    const misses = [...windows.keys()].filter(panel => isShown(panel, washes.get(panel), own, layout.get(panel).dock) === false)
+    if (misses.length === 0) pass('tint')
+    else {
+      fail('tint', 'a tinted window still shows the app\'s own surface color in its conversation')
+      for (const panel of windows.keys()) {
+        const { dock, input } = layout.get(panel)
+        for (const el of [panel, dock, input]) if (el) untint(el)
+        if (dock && touched.get(dock)?.has('background-color')) unset(dock, 'background-color')
+      }
+    }
+    const isTinted = misses.length === 0
+    lastWindows = lastWindows.map(each => ({ ...each, isTinted }))
+
     // Repo names everywhere: colored text, the repo's emoji in front when it has none.
     const labels = []
     for (const el of leaves(document.body)) {
       if (skip(el)) continue
       const repo = known[plain(el.textContent || '')]
       if (!repo) continue
-      set(el, 'color', readable(repo[0]))
+      set(el, 'color', nameText(repo[0]))
       set(el, 'font-weight', '700')
       const hasIcon = LEAD.test((el.textContent || '').trim()) || LEAD.test((el.parentElement?.textContent || '').trim())
       if (!hasIcon) el.setAttribute('data-wt-icon', repo[1])
@@ -608,10 +862,22 @@
       labels.push(el)
     }
 
+    // The sidebar's thread rows: named by their session, each with a title box (see HEALTH). With
+    // rows of another kind only, or no title boxes, no thread is colored.
+    const threads = [...document.querySelectorAll('[data-row-key^="code:"]')]
+    const isSidebarKnown = threads.length > 0 ? threads.some(row => row.querySelector('[data-row-label]')) : !(windows.size > 0 && document.querySelector('[data-row-key]'))
+    if (isSidebarKnown) pass('sidebar')
+    else fail('sidebar', threads.length > 0 ? 'thread rows without a title box ([data-row-label])' : 'sidebar rows, but none named code:<session>')
+    const sideRows = isSidebarKnown ? threads : []
+    // What the threads sit on: the first solid background around the first of them.
+    let side = null
+    for (let el = sideRows[0]; el && !side; el = el.parentElement) side = solid(getComputedStyle(el).backgroundColor)
+    side ??= app.ground
+
     // Sidebar threads: hover in the repo's color (the thread's own folder, else its heading, else
     // the title emoji).
     const hovers = new Map()   // row -> its hover tint, for the soft title color below
-    for (const row of document.querySelectorAll('[data-row-key^="code:"]')) {
+    for (const row of sideRows) {
       const label = row.querySelector('[data-row-label]')
       if (!label) continue
       const title = label.textContent.trim()
@@ -626,7 +892,7 @@
       const hoverColor = (folder && known[folder]?.[0]) || ((heading && known[plain(heading.textContent || '')]?.[0]) ?? titleColor(TITLE.exec(title)?.[1]))
       if (hoverColor) {
         row.setAttribute('data-wt-row', '')
-        const hover = wash({ color: hoverColor, n: 1 }, 0.16, 1)
+        const hover = fill(hoverColor, 0.16, side)
         set(row, '--wt-hover', hover)
         hovers.set(row, hover)
         seen.add(row)
@@ -647,7 +913,7 @@
     pills = new Set()
     // The focused window last: when two windows show one thread, its row stays filled.
     for (const [panel, info] of [...windows].sort(([a], [b]) => (a === focus) - (b === focus))) {
-      const row = rowOf(info.sid)
+      const row = isSidebarKnown ? rowOf(info.sid) : null
       if (!row) continue
       rows++
       const pill = pillOf(row)
@@ -655,7 +921,7 @@
       pills.add(pill)
       const isFocused = panel === focus
       if (isFocused) {
-        set(pill, 'background-color', wash(info, 0.3, 1))
+        set(pill, 'background-color', fill(accent(info), 0.3, side))
         row.removeAttribute('data-wt-open')
       } else {
         row.setAttribute('data-wt-open', '')
@@ -681,7 +947,7 @@
     let parent = null
     // A work room from another folder that the saved script has no folder for: its colors band stays.
     let isNewOther = false
-    for (const row of document.querySelectorAll('[data-row-key^="code:"]')) {
+    for (const row of sideRows) {
       const label = row.querySelector('[data-row-label]')
       if (!label) continue
       const sid = row.getAttribute('data-row-key').slice(5)
@@ -742,12 +1008,28 @@
     }
     for (const el of [...touched.keys()]) if (!seen.has(el)) clear(el)
     painted = confirmed.text   // only after a whole paint: a failed one is tried again on the next look
+    say()
   }
 
-  // Redraw at most every 0.4 s while the app changes, and when focus or size changes. A failed
-  // repaint is reported and the next change tries again, so one bad paint never leaves it stuck.
+  // Redraw at most every 0.4 s while the app changes, and when focus or size changes. A repaint
+  // that stops half-way (the app took a box away in the middle of it, or a layout this script
+  // does not know) is tried once more at once. If that stops too, everything drawn is taken off,
+  // so the page is never left half-painted, and the next change tries again (see HEALTH).
   let timer = null
-  const safePaint = () => { try { paint() } catch (error) { console.warn('window-tint: repaint failed', error) } }
+  const safePaint = () => {
+    for (const isLast of [false, true]) {
+      try { paint(); return pass('script') } catch (error) {
+        if (!isLast) continue
+        console.warn('window-tint: repaint failed', error)
+        for (const el of [...touched.keys()]) clear(el)
+        pills = new Set()
+        lastWindows = []
+        rows = 0
+        fail('script', String(error?.message ?? error))
+        say()
+      }
+    }
+  }
   const soon = () => { if (!timer && !isOff) timer = setTimeout(() => { timer = null; safePaint() }, 400) }
   // Only changes a repaint can use: windows, sessions, sidebar rows and live labels coming or
   // going, and anything outside the windows (the sidebar). Inside a window the conversation
@@ -804,7 +1086,7 @@
       return true   // data-session-id, data-row-key
     }
     const el = record.target.nodeType === 1 ? record.target : record.target.parentElement
-    if (!el || el.closest(QUIET)) return false
+    if (!el || el.closest(QUIET) || el.closest('#window-tint-notice, #window-tint-probe')) return false
     if (!el.closest('.epitaxy-chat-panel')) return true
     return record.type === 'childList' && [...record.addedNodes, ...record.removedNodes].some(counts)
   }
@@ -858,17 +1140,29 @@
       clearTimeout(timer)
       clearTimeout(labelTimer)
       clearTimeout(retry)
+      clearTimeout(checkTimer)
       clearInterval(numberClock)
       style.remove()
+      notice.remove()
+      probe.remove()
       for (const el of [...touched.keys()]) clear(el)
       delete window.__windowTint
     },
     get paints() { return paints },   // repaints since this run, for checking it stays quiet
     shade: windowShade,               // a window's shade (hex, number), for checks
     soft: softText,                   // a thread title's soft shade of a color, for checks
-    get windows() { return lastWindows },   // each window at the last paint: repo, number, shade, focus
+    get windows() { return lastWindows },   // each window at the last paint: repo, number, shade, focus, tint on show
+    get health() { return Object.fromEntries([...health].map(([part, each]) => [part, each.why])) },   // the parts not drawn now, and why (see HEALTH)
+    get notice() { return notice.hidden ? '' : noticeLine.textContent },   // the line on the page now
+    wash,                             // a window's tint of a surface ({ color, n }, weight, surface), for checks
   }
   safePaint()
-  const tinted = [...touched.keys()].filter(el => el.hasAttribute('data-wt-tint')).length
-  return `window-tint on · ${tinted} window(s) · ${rows} open thread(s)`
+  // The answer counts the windows on the page too: one whose color tint has not named yet (a new
+  // repo, or its label is still to come) takes it on a later repaint, so "0 windows" alone said
+  // nothing.
+  const all = [...document.querySelectorAll('.epitaxy-chat-panel')].filter(visible).length
+  const notDrawn = [...health.keys()].map(part => PARTS[part])
+  return `window-tint on · ${lastWindows.length} of ${all} window(s) colored · ${rows} open thread(s)`
+    + (lastWindows.length < all ? ' · the others take their color when tint names it' : '')
+    + (notDrawn.length > 0 ? ` · ⚠️ not drawn: ${listed(notDrawn)}. The Claude app changed its layout; ask Claude to repair the tint.` : '')
 })()

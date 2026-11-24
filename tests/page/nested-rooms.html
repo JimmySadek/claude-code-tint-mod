@@ -76,7 +76,8 @@
   // The app's session id -> the folder it runs in (rooms.json, saved with the script).
   const ROOMS = { open: 'one-repo', own: 'one-repo', bam: 'bam-ui', long: 'bam-ui', fps: '.design-systems', azka: 'AZKA-BOT', same: 'one-repo' }
   const src = new URLSearchParams(location.search).get('src') || 'desktop/tint.js'
-  let script = await fetch('/' + src).then(r => r.text())
+  // tests/page/run.mjs hands the script in (no server needed); in a browser it is fetched.
+  let script = window.__TINT_SRC ?? await fetch('/' + src).then(r => r.text())
   for (const [part, value] of [['REPOS', REPOS], ['ROOMS', ROOMS]]) {
     const mark = `/*${part}*/{}/*${part}*/`
     if (!script.includes(mark)) throw new Error(`${src} has no ${mark}`)

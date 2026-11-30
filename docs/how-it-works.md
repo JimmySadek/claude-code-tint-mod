@@ -73,7 +73,11 @@ A part that stays off for three seconds puts one line at the bottom of the page:
 
 How the tint keeps text readable: a window's tint is the app's own surface color with a little of the repository's hue and a small step in lightness (lighter in dark mode, darker in light mode). If text that reads at 4.5 or more in the app would fall under 4.5 on it, the lightness step is taken back until it does not. Text the app itself shows fainter than 4.5 (its faint labels: 3.8 on the dark page of 6.x) may lose 6% of its contrast at most: on a colored surface it cannot keep its exact number at any lightness.
 
-The bottom area (message box and the line under it) keeps the app's own colors where the window paints itself (2.x). Where a tile paints the window (6.x), the tint runs through it, and the ring sits on the tile's own edge. Repository names and thread titles in the sidebar are moved in lightness the same way.
+The bottom area (message box and the line under it) keeps the app's own colors where the window paints itself (2.x). Where a tile paints the window (6.x), the tint runs through it, the message box takes the tint too, and the ring sits on the tile's own edge with the tile's own corners.
+
+The ring's color is the repository's color, moved in lightness until it can be seen on what it lies on: a contrast of 3 for the window you are in, 2 for the others. The fill under the title of the thread you are in is as strong as leaves that title readable as the app shows it.
+
+When nothing paints a window (the app shows a backdrop picture behind its windows), no window is tinted and nothing is filled: the `tint` part is off and the page says so. Repository names and thread titles in the sidebar are moved in lightness the same way.
 
 Where a repository's color comes from:
 

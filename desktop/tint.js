@@ -177,7 +177,8 @@
   // it (see boxOf), in --tile-shell-ground, which the app writes on the tile itself as
   // var(--tile-page-ground, var(--df-bg-page, ...)): --tile-page-ground is the app's own way in,
   // so the app's line on the tile is never overwritten.
-  const CDS = ['--cds-surface-0', '--cds-surface-1', '--cds-surface-2', '--cds-surface-3', '--cds-page-bg', '--cds-surface-panel']
+  const POPOVER = '--cds-surface-popover'   // 6.x: the rounded box you type in (and menus opened inside a window)
+  const CDS = ['--cds-surface-0', '--cds-surface-1', '--cds-surface-2', '--cds-surface-3', '--cds-page-bg', '--cds-surface-panel', POPOVER]
   const OWN = [['--epitaxy-transcript-surface', ['--epitaxy-transcript-surface']], ['--tile-page-ground', ['--tile-page-ground', '--df-bg-page']]]
   const SURFACES = [...CDS, ...OWN.map(([name]) => name)]
   const TEXTS = ['--cds-text-primary', '--cds-text-secondary', '--cds-text-muted']
@@ -285,7 +286,7 @@
     const share = Math.min(1, C / 0.08)
     const keeps = out => app.texts.every(text => {
       const had = contrast(ink(text, ground), ground)
-      return contrast(ink(text, out), out) >= (had >= TEXT_CONTRAST ? TEXT_CONTRAST : had * (1 - FAINT_LOSS)) - 0.01
+      return contrast(ink(text, out), out) >= (had >= TEXT_CONTRAST ? TEXT_CONTRAST : had * (1 - FAINT_LOSS))
     })
     let out = ground
     for (let i = 0, L = L0 + step * weight; i < 40; i++, L -= Math.sign(step) * 0.004) {
@@ -298,13 +299,27 @@
   }
   // FILL: a shade laid over a ground at a strength, for small things with the app's main text on
   // them (the focused thread's box, a hovered thread). Taken back until that text reads at 4.5.
-  const fill = (shade, amount, ground = app.ground) => {
-    const text = app.texts[0]
+  // A fill under text: the shade laid over the ground, as much of it as leaves each of the texts
+  // readable (4.5; a text the app itself shows fainter than that on the ground may lose
+  // FAINT_LOSS of what it has, as on a tinted window, see WASH).
+  const fill = (shade, amount, ground = app.ground, texts = [app.texts[0]]) => {
+    const needs = texts.filter(Boolean).map(text => { const had = contrast(ink(text, ground), ground); return [text, had >= TEXT_CONTRAST ? TEXT_CONTRAST : had * (1 - FAINT_LOSS)] })
     for (let t = Math.min(0.6, amount * (isDark() ? 1.6 : 1)); t > 0.02; t -= 0.03) {
       const out = blend(ground, shade, t)
-      if (!text || contrast(ink(text, out), out) >= TEXT_CONTRAST) return out
+      if (needs.every(([text, least]) => contrast(ink(text, out), out) >= least)) return out
     }
     return ground
+  }
+  // The ring must be seen on what it lies on: a dark repo color on a dark page gave a ring you
+  // could not find. Its color is moved away from that background in lightness only (it stays
+  // that color) until it has RING_CONTRAST against it: 3 for the window you are in (WCAG's
+  // number for the edge of a control), less for the others, which stay quiet.
+  const RING_CONTRAST = { focused: 3, other: 2 }
+  const seenOn = (color, back, least) => {
+    const [L0, C, H] = oklch(color), step = isDark() ? 0.02 : -0.02
+    let out = color
+    for (let L = L0 + step; contrast(out, back) < least && L >= 0 && L <= 1; L += step) out = fromOklch(L, C, H)
+    return out
   }
   const readable = color => (isDark() ? blend(color, '#FFFFFF', 0.3) : color)
   const hsl = hex => {   // [hue 0-360, saturation 0-1, lightness 0-1]
@@ -369,7 +384,7 @@
   // What a thread's title can sit on: the app's own surfaces (read from the page, see readApp),
   // and one a step toward the text color, for the app's hover and selected fills.
   const backs = () => {
-    const own = [...new Set(Object.values(app.surfaces).filter(Boolean))]
+    const own = [...new Set(Object.entries(app.surfaces).filter(([name, color]) => color && name !== POPOVER).map(([, color]) => color))]
     return app.texts[0] && app.ground ? [...own, blend(app.ground, ink(app.texts[0], app.ground), 0.14)] : own
   }
   const luminance = color => { const [r, g, b] = rgb(color).map(toLinear); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
@@ -571,8 +586,12 @@
   // the tile around it paints the background, so a tint on the window alone changed nothing you
   // could see. Found by how it is drawn, not by a name: from the window outward, the first box
   // with a solid background, while the boxes are the window's own tile (about its size, at most
-  // TILE_ROOM px larger on a side, and holding no other window). None: the window itself.
+  // TILE_ROOM px larger on a side, not a window itself, and holding no other window). None (the
+  // app shows a backdrop through its windows, or changed how it paints them): null, and no
+  // window is tinted, as a tint would not show (see the tint check). untinted: what such a box showed before this script tinted it, so the look at
+  // the drawn tint (isShown) knows the color that means "not tinted", whatever it is.
   const TILE_ROOM = 24
+  const untinted = new WeakMap()
   const boxOf = panel => {
     const p = panel.getBoundingClientRect()
     for (let el = panel; el && el !== document.body; el = el.parentElement) {
@@ -580,10 +599,10 @@
       if (look.display === 'contents') continue
       const r = el.getBoundingClientRect()
       if (r.width === 0) continue
-      if (el !== panel && (el.querySelectorAll('.epitaxy-chat-panel').length > 1 || Math.max(p.top - r.top, p.left - r.left, r.right - p.right, r.bottom - p.bottom) > TILE_ROOM)) break
+      if (el !== panel && (el.matches('.epitaxy-chat-panel') || el.querySelectorAll('.epitaxy-chat-panel').length > 1 || Math.max(p.top - r.top, p.left - r.left, r.right - p.right, r.bottom - p.bottom) > TILE_ROOM)) break
       if (solid(look.backgroundColor)) return el
     }
-    return panel
+    return null
   }
   // The bottom area: the full-width box around the message box (git bar, input, toolbar).
   const dockOf = panel => {
@@ -671,21 +690,36 @@
   const MARKS = ['data-wt-tint', 'data-wt-win', 'data-wt-icon', 'data-wt-row', 'data-wt-open', 'data-wt-ring', 'data-wt-band', 'data-wt-pill']
   const RING_PROPS = ['position', '--wt-t', '--wt-l', '--wt-r', '--wt-b', '--wt-radius', '--wt-ring-w', '--wt-ring', '--wt-glow']
   const touched = new Map()   // element -> CSS properties set inline
+  // What the app itself had inline for a property this script sets there: given back when the
+  // script lets go of it, so turning the tint off never takes a line of the app's away.
+  const prior = new WeakMap()   // element -> property -> [value, priority]
+  const propsOf = el => { if (!touched.has(el)) touched.set(el, new Set()); return touched.get(el) }
   const set = (el, prop, value) => {
+    if (!propsOf(el).has(prop) && el.style.getPropertyValue(prop)) {
+      if (!prior.has(el)) prior.set(el, new Map())
+      prior.get(el).set(prop, [el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)])
+    }
     el.style.setProperty(prop, value, 'important')
-    if (!touched.has(el)) touched.set(el, new Set())
-    touched.get(el).add(prop)
+    propsOf(el).add(prop)
   }
-  const unset = (el, prop) => { el.style.removeProperty(prop); touched.get(el)?.delete(prop) }
+  const restore = (el, prop) => {
+    const had = prior.get(el)?.get(prop)
+    if (!had) return el.style.removeProperty(prop)
+    el.style.setProperty(prop, ...had)
+    prior.get(el).delete(prop)
+  }
+  const unset = (el, prop) => { restore(el, prop); touched.get(el)?.delete(prop) }
   const clear = el => {
-    for (const prop of touched.get(el) ?? []) el.style.removeProperty(prop)
+    for (const prop of touched.get(el) ?? []) restore(el, prop)
     for (const mark of MARKS) el.removeAttribute(mark)
     touched.delete(el)
   }
   // Each of a window's surfaces (see surfacesAt) in its tint (info), or as the app has it (info
   // null): the CDS ones through --wt-s…, the OWN ones set directly.
   const SURFACE_VARS = SURFACES.map((name, i) => (i < CDS.length ? `--wt-s${i}` : name))
+  let tinted = new Set()   // the boxes given surfaces by this paint
   const tint = (el, surfaces, info, weight) => {
+    tinted.add(el)
     SURFACES.forEach((name, i) => {
       const own = surfaces[name]
       if (own) set(el, SURFACE_VARS[i], info ? wash(info, weight, own) : own)
@@ -752,7 +786,7 @@
   // on top down through what it sits in. One of the app's own surface colors there, where this
   // window's tint should be, is a miss. true: on show. false: at least half the points miss.
   // null: cannot tell (fewer than two points lie in the window: something covers it).
-  const isShown = (panel, washes, own, dock) => {
+  const isShown = (panel, washes, own, dock, through) => {
     const box = panel.getBoundingClientRect()
     const stop = dock ? Math.min(box.bottom, dock.getBoundingClientRect().top) : box.bottom
     let seen = 0, missed = 0
@@ -764,10 +798,21 @@
       seen++
       if (color && own.has(color) && !washes.has(color)) missed++
     }
+    // Where the tint runs through the bottom area (a tile paints the window): a box around the
+    // message box that is still in the app's color is a block in the tint, and a miss by itself.
+    // The message box is not looked at: its color changes over a moment (a transition), so right
+    // after a repaint it still reads as before.
+    if (through) {
+      for (let el = through; el && panel.contains(el); el = el.parentElement) {
+        const color = solid(getComputedStyle(el).backgroundColor)
+        if (color && own.has(color) && !washes.has(color)) return false
+      }
+    }
     return seen < 2 ? null : missed * 2 < seen
   }
   let focus = null, rows = 0, paints = 0, lastWindows = []
   let pills = new Set()   // the thread boxes given a fill or bar by the last paint
+  const rowTexts = new Map()   // mode -> the app's own title colors seen in the sidebar (css -> [color, alpha])
   // FOCUS: the window you are in is your last choice. A click or the keyboard inside a window
   // chooses it; a click on a sidebar thread (one click or two) chooses the window that shows
   // that thread, once the app shows it. The keyboard focus alone missed both: a click on a
@@ -833,6 +878,7 @@
     focus = isUntinted ? null : picked ?? (windows.has(focus) ? focus : active() ?? open[0] ?? null)
     lastWindows = [...windows].map(([panel, { sid, repo, color, n }]) => ({ sid, repo, color, n, shade: windowShade(color, n), isFocused: panel === focus }))
     const seen = new Set()
+    tinted = new Set()
     // This paint's ring hosts. After a resize or a window opening or closing, a window's slot
     // can be a different box: the old one must lose its ring even when it is still in use for
     // something else (else rings double up).
@@ -843,15 +889,17 @@
       const slot = slotOf(panel)
       const dock = dockOf(panel)
       const box = boxOf(panel)
+      if (box && !box.hasAttribute('data-wt-tint')) untinted.set(box, solid(getComputedStyle(box).backgroundColor))
       // The window's surfaces as the app has them: read on the box around it, outside its tint.
-      const surfaces = surfacesAt(box.parentElement ?? document.body)
+      const surfaces = surfacesAt((box ?? panel).parentElement ?? document.body)
       // The bottom area is kept in the app's own colors where the window paints itself (2.x).
       // Where a tile paints it (6.x), the tile's padding lies around the bottom area: a fill
       // there was a dark block that stopped short of the ring, so the tint runs through.
       const foot = box === panel ? dock : null
-      // The ring goes around what is tinted: on the tile's own edge where a tile paints the
-      // window (6.x), else in the slot's room around the window (2.x, see slotOf).
-      if (box !== panel) Object.assign(slot, { host: box, room: { t: 0, l: 0, r: 0, b: 0 } })
+      // The ring goes around what is tinted: on the tile's own edge and with the tile's own
+      // corners where a tile paints the window (6.x: square, a round ring left tinted corners
+      // outside it), else in the slot's room around the window (2.x, see slotOf).
+      if (box && box !== panel) Object.assign(slot, { host: box, room: { t: 0, l: 0, r: 0, b: 0 }, radius: getComputedStyle(box).borderTopLeftRadius })
       layout.set(panel, { ...slot, box, isStatic: getComputedStyle(slot.host).position === 'static', dock, foot, surfaces, under: foot ? behindOf(foot, windows.get(panel), surfaces) : null, input: inputOf(panel) })
     }
     // A message box with no box around the place you type: no input is colored (see inputOf).
@@ -861,17 +909,18 @@
     const washes = new Map()   // window -> the colors its tint gives the app's surfaces
 
     for (const [panel, info] of windows) {
-      const { host, room, box, isStatic, foot, under, surfaces } = layout.get(panel)
+      const { host, room, radius, box, isStatic, dock, foot, under, surfaces } = layout.get(panel)
       const input = isInputKnown ? layout.get(panel).input : null
+      for (const el of [panel, box, host]) if (el) propsOf(el)   // known to off() before the first mark, even if this paint stops
       sizes?.observe(panel)
       const isFocused = panel === focus
       const weight = isFocused ? FOCUSED : OTHER
       panel.setAttribute('data-wt-win', '')
-      // The window was its own tint box before and is not now (the app drew its tile anew).
-      if (box !== panel && panel.hasAttribute('data-wt-tint')) untint(panel)
-      box.setAttribute('data-wt-tint', '')
-      tint(box, surfaces, info, weight)
-      seen.add(box)
+      if (box) {
+        box.setAttribute('data-wt-tint', '')
+        tint(box, surfaces, info, weight)
+        seen.add(box)
+      }
       washes.set(panel, new Set(Object.values(surfaces).filter(Boolean).map(own => wash(info, weight, own))))
       // Loading dots and Claude's mark: the repo's full color (no number shade), so they stand out.
       const dot = isDark() ? blend(info.color, '#FFFFFF', 0.15) : info.color
@@ -887,14 +936,17 @@
       sizes?.observe(host)
       if (room) {
         for (const side of ['t', 'l', 'r', 'b']) set(host, `--wt-${side}`, `${Math.max(0, Math.round(room[side] - Math.min(GAP, room[side])))}px`)
-        set(host, '--wt-radius', '16px')
+        set(host, '--wt-radius', radius ?? '16px')
       } else {
         for (const side of ['t', 'l', 'r', 'b']) set(host, `--wt-${side}`, '0px')
         set(host, '--wt-radius', '12px')
       }
       set(host, '--wt-ring-w', isFocused ? '2.5px' : '1px')
-      set(host, '--wt-ring', isFocused ? accent(info) : blend(app.ground, accent(info), 0.5))
-      set(host, '--wt-glow', isFocused ? `${accent(info)}40` : 'transparent')
+      // What the ring lies on: the window's tint where it sits on the tinted tile, else the page.
+      const ringBack = box && box === host ? wash(info, weight, surfaces['--tile-page-ground'] ?? app.ground) : app.ground
+      const ring = isFocused ? seenOn(accent(info), ringBack, RING_CONTRAST.focused) : seenOn(blend(app.ground, accent(info), 0.5), ringBack, RING_CONTRAST.other)
+      set(host, '--wt-ring', ring)
+      set(host, '--wt-glow', isFocused ? `${ring}40` : 'transparent')
       rings.add(host)
       seen.add(host)
 
@@ -905,22 +957,33 @@
         if (under) set(foot, 'background-color', under)
         else if (touched.get(foot)?.has('background-color')) unset(foot, 'background-color')
         seen.add(foot)
-      }
+      } else if (dock && touched.get(dock)?.has('background-color')) unset(dock, 'background-color')   // a fill from when the window painted itself
       if (input) {
         tint(input, surfaces, info, weight)
-        set(input, 'outline', isFocused ? `1.5px solid ${accent(info)}` : 'none')
-        set(input, 'box-shadow', isFocused ? `0 0 0 4px ${accent(info)}26` : 'none')
+        set(input, 'outline', isFocused ? `1.5px solid ${ring}` : 'none')
+        set(input, 'box-shadow', isFocused ? `0 0 0 4px ${ring}26` : 'none')
         seen.add(input)
       }
     }
 
+    // A box that was a window's tint box and is not now (the app drew its tile anew, or moved
+    // the background from the tile to the window or back) loses its tint, even when it is
+    // still in use for something else (the ring).
+    const tintBoxes = new Set([...layout.values()].map(each => each.box))
+    for (const el of document.querySelectorAll('[data-wt-tint]')) {
+      if (tintBoxes.has(el)) continue
+      el.removeAttribute('data-wt-tint')
+      if (!tinted.has(el)) untint(el)
+    }
+
     // The tint, looked at now that it is drawn (see isShown): one window that does not show it
     // and no window keeps it. The ring, the input and the sidebar still say whose window it is.
-    const own = panel => new Set([...Object.values(app.surfaces), ...Object.values(layout.get(panel).surfaces)].filter(Boolean))
-    const misses = [...windows.keys()].filter(panel => isShown(panel, washes.get(panel), own(panel), layout.get(panel).dock) === false)
+    const appColors = panel => new Set([...Object.values(app.surfaces), ...Object.values(layout.get(panel).surfaces), untinted.get(layout.get(panel).box)].filter(Boolean))
+    const unpainted = [...windows.keys()].filter(panel => !layout.get(panel).box)
+    const misses = unpainted.length ? unpainted : [...windows.keys()].filter(panel => { const { box, dock, input } = layout.get(panel); return isShown(panel, washes.get(panel), appColors(panel), dock, box !== panel ? input?.parentElement ?? dock : null) === false })
     if (misses.length === 0) pass('tint')
     else {
-      fail('tint', 'a tinted window still shows the app\'s own surface color in its conversation')
+      fail('tint', unpainted.length ? 'no box paints a window\'s background, so a tint would not show (the app shows a backdrop there, or changed its layout)' : 'a tinted window still shows the app\'s own surface color in its conversation or beside its message box')
       for (const panel of windows.keys()) {
         const { box, foot, input } = layout.get(panel)
         for (const el of [box, foot, input]) if (el) untint(el)
@@ -956,6 +1019,22 @@
     for (let el = sideRows[0]; el && !side; el = el.parentElement) side = solid(getComputedStyle(el).backgroundColor)
     side ??= app.ground
 
+    // The app's own title colors in the sidebar (a selected thread's, the others'): read from
+    // titles this script has not colored, and kept, so a fill under a title keeps each of them
+    // readable whichever the app shows there (a fill checked against the app's main text only
+    // left the fainter title of a thread the app had not selected at 3.2).
+    const rowMode = isDark() ? 'dark' : 'light'
+    if (!rowTexts.has(rowMode)) rowTexts.set(rowMode, new Map())
+    for (const row of sideRows) {
+      const label = row.querySelector('[data-row-label]')
+      const words = label && (leaves(label)[0] ?? label)
+      if (!words || touched.get(label)?.has('color') || touched.get(words)?.has('color')) continue
+      const css = getComputedStyle(words).color
+      const text = textOf(paintOf(css))
+      if (text && contrast(ink(text, side), side) >= TEXT_CONTRAST) rowTexts.get(rowMode).set(css, text)
+    }
+    const titles = [app.texts[0], ...rowTexts.get(rowMode).values()]
+
     // Sidebar threads: hover in the repo's color (the thread's own folder, else its heading, else
     // the title emoji).
     const hovers = new Map()   // row -> its hover tint, for the soft title color below
@@ -974,7 +1053,7 @@
       const hoverColor = (folder && known[folder]?.[0]) || ((heading && known[plain(heading.textContent || '')]?.[0]) ?? titleColor(TITLE.exec(title)?.[1]))
       if (hoverColor) {
         row.setAttribute('data-wt-row', '')
-        const hover = fill(hoverColor, 0.16, side)
+        const hover = fill(hoverColor, 0.16, side, titles)
         set(row, '--wt-hover', hover)
         hovers.set(row, hover)
         seen.add(row)
@@ -1003,7 +1082,15 @@
       pills.add(pill)
       const isFocused = panel === focus
       if (isFocused) {
-        set(pill, 'background-color', fill(accent(info), 0.3, side))
+        // The fill keeps the title readable as the app shows it now: its main text when the app
+        // has the thread selected, a fainter one when not (then the fill is fainter too). A soft
+        // color of this script's from the last paint comes off first (the thread of the window
+        // you are in keeps the app's text).
+        const label = row.querySelector('[data-row-label]')
+        for (const el of label ? [label, ...leaves(label)].filter(el => !labels.includes(el)) : []) if (touched.get(el)?.has('color')) unset(el, 'color')
+        const words = label && (leaves(label)[0] ?? label)
+        const shown = words ? textOf(paintOf(getComputedStyle(words).color)) : null
+        set(pill, 'background-color', fill(accent(info), 0.3, side, [app.texts[0], shown]))
         row.removeAttribute('data-wt-open')
       } else {
         row.setAttribute('data-wt-open', '')

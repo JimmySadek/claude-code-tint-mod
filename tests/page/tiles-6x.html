@@ -40,13 +40,16 @@
   const ROOMS = { a: 'alpha', a2: 'alpha', b: 'beta' }
   const GROUND = '--tile-shell-ground: var(--tile-page-ground, var(--df-bg-page, var(--cds-surface-1)))'
   // ground: the line the app writes on a window's tile. pad: the tile's padding around the window.
-  const page = ({ mode = 'dark', ground = GROUND, pad = '0 0 8px 8px' } = {}) => `<!doctype html>
+  // backdrop: the app shows a picture behind its windows (a mod's backdrop), so no tile paints one.
+  const page = ({ mode = 'dark', ground = GROUND, pad = '0 0 8px 8px', backdrop = false } = {}) => `<!doctype html>
 <html data-mode="${mode}" class="cds-root"><head><meta charset="utf-8"><style>
   :root { ${Object.entries(mode === 'dark' ? DARK : LIGHT).map(([name, value]) => `${name}: ${value};`).join(' ')} --cds-clay: #d97757 }
   html, body { height: 100% }
   body { margin: 0; color: var(--cds-text-primary); font: 12px system-ui }
   .dframe-root { --df-bg-page: hsl(from var(--cds-surface-1) h s l); display: flex; height: 100%; background: var(--cds-surface-0) }
   nav { width: 150px; box-sizing: border-box; padding: 6px }
+  nav [data-row-label] { color: ${mode === 'dark' ? 'rgba(255, 255, 255, 0.5)' : 'rgba(0, 0, 0, 0.55)'} }   /* a thread the app has not selected: fainter than its text colors */
+  .dframe-root[data-engine-backdrop-on] { --tile-page-ground: transparent; background: linear-gradient(135deg, #123, #312) }
   main { flex: 1; display: flex; min-width: 0; background: var(--df-bg-page) }
   .dframe-pane { flex: 1; display: flex; min-width: 0 }
   .tiles-slot { flex: 1; position: relative; min-width: 0 }
@@ -64,7 +67,7 @@
   .terminal { padding: 8px; color: var(--cds-text-secondary) }
   .group { border-radius: 8px; padding: 3px 6px }
   .truncate { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-</style></head><body><div class="dframe-root">
+</style></head><body><div class="dframe-root"${backdrop ? ' data-engine-backdrop-on' : ''}>
 <nav>
   <div class="group/section"><div data-row-key="label:project-/Users/me/alpha"><span>alpha</span></div>
     <div data-row-key="code:a"><div class="group"><span data-row-label><span class="truncate">Alpha · First</span></span></div></div>
@@ -91,7 +94,8 @@
     'light': ['Healthy, light', { mode: 'light' }],
     'flush': ['Healthy: a tile with no padding around its window', { pad: '0' }],
     'closed': ['Changed: the tile no longer takes its background from --tile-page-ground', { ground: '--tile-shell-ground: var(--df-bg-page)' }],
-    'off': ['Healthy, then turned off: the app\'s own look', {}],
+    'backdrop': ['A backdrop behind the windows: nothing paints a window, so no tint and no fills', { backdrop: true }],
+    'off': ['Healthy, then turned off: the app\'s own look (the tile has a line of the app\'s that the script writes over)', { ground: `--tile-page-ground: #202020; ${GROUND}` }],
   }
   let script = window.__TINT_SRC ?? await fetch('/' + (new URLSearchParams(location.search).get('src') || 'desktop/tint.js')).then(r => r.text())
   for (const [part, value] of [['REPOS', REPOS], ['ROOMS', ROOMS]]) script = script.replace(`/*${part}*/{}/*${part}*/`, () => `/*${part}*/${JSON.stringify(value)}/*${part}*/`)
@@ -171,6 +175,19 @@
     const tiles = all(key, '.tiles-shell[data-tile="chat"]').map(el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom] })
     const isOnTile = rings.length === 2 && rings.every((el, i) => ringBox(el).every((edge, side) => Math.abs(edge - tiles[i][side]) <= 1))
     check(`${key}: a ring on each window's tile, the strong one on the window you are in`, rings.map(el => el.style.getPropertyValue('--wt-ring-w')).sort().join() === '1px,2.5px' && isOnTile, `${rings.map(el => `${el.style.getPropertyValue('--wt-ring-w')} at ${ringBox(el).map(Math.round)}`).join(', ')} | tiles ${tiles.map(tile => tile.map(Math.round)).join(' ; ')}`)
+    // The ring has the tile's own corners (a round ring on a square tile left tinted corners
+    // outside it) and is seen on the tint: 3 for the window you are in, 2 for the other.
+    const corners = rings.map(el => [el.style.getPropertyValue('--wt-radius'), look(el).borderTopLeftRadius])
+    check(`${key}: the ring has the tile's own corners`, corners.every(([ring, tile]) => ring === tile), corners.map(pair => pair.join(' on ')).join(', '))
+    const ringReads = rings.map(el => [ratio(rgba(el.style.getPropertyValue('--wt-ring')).slice(0, 3), rgba(look(el).backgroundColor).slice(0, 3)), el.style.getPropertyValue('--wt-ring-w') === '2.5px' ? 3 : 2])
+    check(`${key}: each ring is seen on its window's tint (3 where you are, 2 on the other)`, ringReads.every(([has, needs]) => has >= needs - 0.01), ringReads.map(([has, needs]) => `${has.toFixed(2)} of ${needs}`).join(', '))
+    // The message box has the window's tint too, not the app's grey.
+    const typed = all(key, '.bg-surface-popover').map(el => hex(rgba(look(el).backgroundColor)))
+    const grey = hex(rgba((mode === 'dark' ? DARK : LIGHT)['--cds-surface-popover']))
+    check(`${key}: the message box takes its window's tint`, mode === 'light' ? typed.every(color => talks.includes(color) || color !== own) : typed.every(color => color !== grey), `${typed.join(' ')} app ${grey}`)
+    // A thread's title reads on the fill of the window you are in, whichever text the app shows there.
+    const filled = all(key, '[data-wt-pill]').filter(el => el.style.backgroundColor).map(el => [el.textContent.trim(), inkOn(el.querySelector('.truncate') ?? el)])
+    check(`${key}: the title on the filled thread reads (4.5)`, filled.length === 1 && filled.every(([, has]) => has >= 4.5), filled.map(([title, has]) => `${title}: ${has.toFixed(2)}`).join(', ') || 'no filled thread')
     for (const name of ['alpha', 'beta']) {
       const heading = all(key, 'nav [data-row-key^="label:"] span').find(el => el.textContent.includes(name))
       check(`${key}: the repo name "${name}" is colored and reads (4.5)`, !!heading.style.color && inkOn(heading) >= 4.5, `${heading.style.color} ${heading.style.color && inkOn(heading).toFixed(2)}`)
@@ -183,6 +200,12 @@
   check('tile closed: no window keeps a tint, the app\'s color is back', health('closed').join() === 'tint' && all('closed', '[data-wt-tint]').length === 0 && all('closed', '.talk').every(el => hex(backOf(el)) === closedOwn), `${health('closed')} | ${all('closed', '[data-wt-tint]').length} tinted | ${all('closed', '.talk').map(el => hex(backOf(el))).join(' ')}`)
   check('tile closed: rings and sidebar are still drawn', all('closed', '[data-wt-ring]').length === 2 && all('closed', '[data-wt-pill]').length === 2, `${all('closed', '[data-wt-ring]').length} rings, ${all('closed', '[data-wt-pill]').length} threads`)
   check('tile closed: the page says so', line('closed').includes('the window tint is off'), line('closed'))
+
+  // A backdrop: every box around a window is see-through. No tint, no fill under the message
+  // box (it was a dark block on the picture), the rest is drawn, one line says so.
+  const fills = all('backdrop', '.dock, .approval-dock, .epitaxy-prompt, .tiles-shell').filter(el => el.style.backgroundColor || el.style.getPropertyValue('--tile-page-ground'))
+  check('backdrop: no window is tinted and nothing is filled', health('backdrop').join() === 'tint' && String(tint('backdrop')?.health.tint).includes('no box paints') && all('backdrop', '[data-wt-tint]').length === 0 && fills.length === 0, `${health('backdrop')} | ${all('backdrop', '[data-wt-tint]').length} tinted | filled: ${fills.map(el => el.className).join(', ') || 'none'}`)
+  check('backdrop: rings and sidebar are still drawn, and the page says so', all('backdrop', '[data-wt-ring]').length === 2 && all('backdrop', '[data-wt-pill]').length === 2 && line('backdrop').includes('the window tint is off'), `${all('backdrop', '[data-wt-ring]').length} rings | ${line('backdrop')}`)
 
   // Quiet: a page that does not change is not painted over and over (no flicker).
   const before = Object.fromEntries(Object.keys(CASES).map(key => [key, tint(key)?.paints]))

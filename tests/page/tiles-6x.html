@@ -41,7 +41,8 @@
   const GROUND = '--tile-shell-ground: var(--tile-page-ground, var(--df-bg-page, var(--cds-surface-1)))'
   // ground: the line the app writes on a window's tile. pad: the tile's padding around the window.
   // backdrop: the app shows a picture behind its windows (a mod's backdrop), so no tile paints one.
-  const page = ({ mode = 'dark', ground = GROUND, pad = '0 0 8px 8px', backdrop = false } = {}) => `<!doctype html>
+  // block: a fixed color on the box around the message box, which no variable of the window reaches.
+  const page = ({ mode = 'dark', ground = GROUND, pad = '0 0 8px 8px', backdrop = false, block = '' } = {}) => `<!doctype html>
 <html data-mode="${mode}" class="cds-root"><head><meta charset="utf-8"><style>
   :root { ${Object.entries(mode === 'dark' ? DARK : LIGHT).map(([name, value]) => `${name}: ${value};`).join(' ')} --cds-clay: #d97757 }
   html, body { height: 100% }
@@ -61,7 +62,7 @@
   .muted { color: var(--cds-text-muted) }
   .dock { padding: 0 24px }
   .approval-dock { background: var(--epitaxy-transcript-surface, var(--cds-surface-1)) }
-  .wrap { display: flex; flex-direction: column; gap: 4px; padding-bottom: 4px }
+  .wrap { display: flex; flex-direction: column; gap: 4px; padding-bottom: 4px;${block ? ` background: ${block}` : ''} }
   .bg-surface-popover { border-radius: 14px; padding: 8px; background: var(--cds-surface-popover) }
   .tools { color: var(--cds-text-muted) }
   .terminal { padding: 8px; color: var(--cds-text-secondary) }
@@ -94,6 +95,7 @@
     'light': ['Healthy, light', { mode: 'light' }],
     'flush': ['Healthy: a tile with no padding around its window', { pad: '0' }],
     'closed': ['Changed: the tile no longer takes its background from --tile-page-ground', { ground: '--tile-shell-ground: var(--df-bg-page)' }],
+    'block': ['Changed: the box around the message box has the app\'s color fixed, so a block would stay under the tint', { block: DARK['--cds-surface-1'] }],
     'backdrop': ['A backdrop behind the windows: nothing paints a window, so no tint and no fills', { backdrop: true }],
     'off': ['Healthy, then turned off: the app\'s own look (the tile has a line of the app\'s that the script writes over)', { ground: `--tile-page-ground: #202020; ${GROUND}` }],
   }
@@ -199,6 +201,9 @@
   const closedOwn = hex(rgba(DARK['--cds-surface-1']))
   check('tile closed: no window keeps a tint, the app\'s color is back', health('closed').join() === 'tint' && all('closed', '[data-wt-tint]').length === 0 && all('closed', '.talk').every(el => hex(backOf(el)) === closedOwn), `${health('closed')} | ${all('closed', '[data-wt-tint]').length} tinted | ${all('closed', '.talk').map(el => hex(backOf(el))).join(' ')}`)
   check('tile closed: rings and sidebar are still drawn', all('closed', '[data-wt-ring]').length === 2 && all('closed', '[data-wt-pill]').length === 2, `${all('closed', '[data-wt-ring]').length} rings, ${all('closed', '[data-wt-pill]').length} threads`)
+  // A block of the app's own color around the message box, where the conversation is tinted:
+  // the check after the paint finds it and the tint goes off whole, not half.
+  check('bottom block: no window keeps a tint, and the page says so', health('block').join() === 'tint' && String(tint('block')?.health.tint).includes('beside its message box') && all('block', '[data-wt-tint]').length === 0 && line('block').includes('the window tint is off'), `${health('block')} | ${all('block', '[data-wt-tint]').length} tinted | ${line('block')}`)
   check('tile closed: the page says so', line('closed').includes('the window tint is off'), line('closed'))
 
   // A backdrop: every box around a window is see-through. No tint, no fill under the message

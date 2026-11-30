@@ -33,6 +33,13 @@ The version lives in two files and must be the same in both:
 
    `node tests/page/run.mjs` runs `desktop/tint.js` on mock pages of the app in headless Chromium (the `chrome-headless-shell` that Playwright keeps on your computer; install one with `npx playwright install chromium-headless-shell`). It needs no packages and no server.
 
+   A mock is only what someone believed the app's page to be. When you have a snapshot of the real page (`/mod_tint css scan`, saved as a `.json` file outside the repository or in the ignored `.local/` folder: it holds your session names), also run the script on its redrawn copy:
+
+   ```
+   node tests/page/real-page.mjs path/to/scan.json --shot out.png
+   node tests/page/real-page.mjs path/to/scan.json --mode light --shot out-light.png
+   ```
+
 5. If `desktop/tint.js` changed, try it in the desktop app: light and dark mode, one window, two windows side by side, and opening or closing a side panel. Run it twice to check that the second run repaints cleanly (still on, nothing doubled).
 6. Merge to `main`, then tag and publish:
 

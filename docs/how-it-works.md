@@ -43,16 +43,17 @@ In the desktop sidebar the repository's emoji shows once, on its project heading
 
 ## The desktop tint
 
-What it looks for in the app's page (measured on Claude desktop 2.26454, October 2026):
+What it looks for in the app's page (measured on Claude desktop 2.26454 in October 2026, and on 6.28899.6 in December 2026):
 
 | Part | How it is found |
 |---|---|
 | A window | `.epitaxy-chat-panel` |
+| The box that paints a window | Found by how it is drawn: from the window outward, the first box with a solid background, while the boxes are about the window's size. On 2.x that is the window itself. On 6.x it is the tile around it (`.tiles-shell`), which takes its color from `--tile-shell-ground`, written by the app on the tile as `var(--tile-page-ground, var(--df-bg-page, ...))`. The script sets `--tile-page-ground` there and leaves the app's own line alone. |
 | The session it shows | `[data-session-id]` inside the window |
 | Its sidebar row | `[data-row-key="code:<session id>"]`; the highlight is the row's `.group` box (a thread nested under another has none: its label's nearest rounded box) |
-| The message box | `[data-cds="ChatComposer"]`, its text input `.bg-surface-3` |
+| The message box | `[data-cds="ChatComposer"]`, its text input the rounded box drawn around the place you type (2.x: `.bg-surface-3`, 6.x: `.bg-surface-popover`; the name is not used) |
 | Loading dots / Claude's mark | `[data-cds="WorkingMark"]` / `svg[data-cds="Spark"]` |
-| Colors | the app's own colors, read from the page at every repaint: `--cds-surface-0` to `-3`, `--cds-page-bg`, `--cds-surface-panel`, the three `--cds-text-*` colors and `--cds-clay`. No color of the app is written into the script. |
+| Colors | the app's own colors, read from the page at every repaint: `--cds-surface-0` to `-3`, `--cds-page-bg`, `--cds-surface-panel`, the three `--cds-text-*` colors and `--cds-clay`. On 6.x the text colors are see-through (`#ffffffed`, `#ffffff91`, `#fff6`): each is read with its alpha and judged as it looks on the surface under it. No color of the app is written into the script. |
 | Which repository a thread is under | the sidebar: a repo heading is `[data-row-key^="label:project-"]`, in the same `group/section` box as its threads |
 
 ### The self-check
@@ -70,7 +71,9 @@ An app update can rename any part in the table above. The script checks every pa
 
 A part that stays off for three seconds puts one line at the bottom of the page: what is not drawn, and that the Claude app changed its layout. The same words end the answer line in the Console. `window.__windowTint.health` lists the parts that are off and why.
 
-How the tint keeps text readable: a window's tint is the app's own surface color with a little of the repository's hue and a small step in lightness (lighter in dark mode, darker in light mode). If the app's text would fall under a contrast of 4.5 on it (or under what the app itself has, when that is lower), the lightness step is taken back until it does not. Repository names and thread titles in the sidebar are moved in lightness the same way.
+How the tint keeps text readable: a window's tint is the app's own surface color with a little of the repository's hue and a small step in lightness (lighter in dark mode, darker in light mode). If text that reads at 4.5 or more in the app would fall under 4.5 on it, the lightness step is taken back until it does not. Text the app itself shows fainter than 4.5 (its faint labels: 3.8 on the dark page of 6.x) may lose 6% of its contrast at most: on a colored surface it cannot keep its exact number at any lightness.
+
+The bottom area (message box and the line under it) keeps the app's own colors where the window paints itself (2.x). Where a tile paints the window (6.x), the tint runs through it, and the ring sits on the tile's own edge. Repository names and thread titles in the sidebar are moved in lightness the same way.
 
 Where a repository's color comes from:
 

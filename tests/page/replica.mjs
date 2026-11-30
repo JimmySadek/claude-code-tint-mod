@@ -16,7 +16,12 @@ const unquote = text => text.replace(/&quot;/g, '"').replace(/&lt;/g, '<').repla
 const withoutTintStyle = style => unquote(style).split(';').map(part => part.trim())
   .filter(part => part && !/!\s*important$/i.test(part)).join('; ')
 
-export const stripTint = html => html
+// A running tint's own boxes: its hidden color probe and its one-line notice.
+const withoutTintBoxes = html => html
+  .replace(/<i id="window-tint-probe"[^>]*><\/i>/g, '')
+  .replace(/<div id="window-tint-notice"[^>]*>[\s\S]*?<\/button><\/div>/g, '')
+
+export const stripTint = html => withoutTintBoxes(html)
   .replace(/ data-wt-[a-z-]+="[^"]*"/g, '')
   .replace(/ style="([^"]*)"/g, (_, style) => {
     const kept = withoutTintStyle(style)
@@ -36,7 +41,9 @@ export const buildReplica = (report, { keepTint = false, mode = null } = {}) => 
       return `<style data-replica-sheet="${quote(sheet.href ?? sheet.owner ?? '')}"${media}>\n${css}\n</style>`
     })
   const attrs = Object.entries(root).map(([name, value]) => ` ${name}="${quote(value)}"`).join('')
-  const body = keepTint ? report.html : stripTint(report.html)
+  // The app repeats the mode on boxes inside the page (each window has its own): all follow.
+  const inMode = html => (mode ? html.replace(/ data-mode="(?:dark|light)"/g, ` data-mode="${quote(mode)}"`) : html)
+  const body = inMode(keepTint ? report.html : stripTint(report.html))
   return `<!doctype html>
 <html${attrs}>
 <head>

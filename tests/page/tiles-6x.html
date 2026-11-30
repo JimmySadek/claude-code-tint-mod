@@ -1,0 +1,208 @@
+<!doctype html>
+<!--
+  Browser check for desktop/tint.js on the page Claude desktop 6.28899.6 really draws. The mock
+  in each frame is built from what desktop/scan.js measured in that app (1 Dec 2026), with made-up
+  names. Three things in it switched the repaired script off, or left a window without a tint:
+
+    1. The app writes its text in see-through white or black (--cds-text-primary: #ffffffed,
+       --cds-text-muted: #fff6), so a reader that takes solid colors only found no text color.
+    2. A window (.epitaxy-chat-panel) and every box in it are see-through. The tile around it
+       (.tiles-shell) paints the background, from --tile-shell-ground, which the app writes on the
+       tile itself as var(--tile-page-ground, var(--df-bg-page, ...)).
+    3. The app's faint text reads at 3.8 on its own dark page. On any colored page it loses a
+       little of that, whatever the lightness, so "lose nothing" left light repo colors untinted.
+
+  The script committed before this page fails it (the tint is off, with its line on the page).
+
+    node tests/page/run.mjs tiles-6x.html
+    node tests/page/run.mjs --src <an older tint.js> tiles-6x.html     (a before check)
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<title>running</title>
+<style>
+  body { margin: 0; padding: 8px; background: #6b6b6b; font: 12px system-ui; display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+  figure { margin: 0 }
+  figcaption { color: #fff; padding: 2px 4px 4px }
+  iframe { width: 100%; height: 300px; border: 0; display: block }
+  pre { grid-column: 1 / -1; margin: 0; padding: 8px; background: #fff; white-space: pre-wrap }
+</style>
+</head>
+<body>
+<script>
+(async () => {
+  // The app's own colors as measured: text in see-through white (dark) or black (light).
+  const DARK = { '--cds-surface-0': '#0b0b0b', '--cds-surface-1': '#191919', '--cds-surface-2': '#1f1f1f', '--cds-surface-3': '#1f1f1f', '--cds-page-bg': '#191919', '--cds-surface-panel': '#1f1f1f', '--cds-surface-popover': '#303030', '--cds-text-primary': '#ffffffed', '--cds-text-secondary': '#ffffff91', '--cds-text-muted': '#fff6' }
+  const LIGHT = { '--cds-surface-0': '#f9f9f9', '--cds-surface-1': '#fff', '--cds-surface-2': '#fff', '--cds-surface-3': '#fff', '--cds-page-bg': '#fff', '--cds-surface-panel': '#fff', '--cds-surface-popover': '#fff', '--cds-text-primary': '#000000e6', '--cds-text-secondary': '#0009', '--cds-text-muted': '#0007' }
+  // A light pink (it got no tint on the dark page) and a dark red.
+  const REPOS = { alpha: ['#CB93CF', '🌸'], beta: ['#7B1E3A', '🍷'] }
+  const ROOMS = { a: 'alpha', a2: 'alpha', b: 'beta' }
+  const GROUND = '--tile-shell-ground: var(--tile-page-ground, var(--df-bg-page, var(--cds-surface-1)))'
+  // ground: the line the app writes on a window's tile. pad: the tile's padding around the window.
+  const page = ({ mode = 'dark', ground = GROUND, pad = '0 0 8px 8px' } = {}) => `<!doctype html>
+<html data-mode="${mode}" class="cds-root"><head><meta charset="utf-8"><style>
+  :root { ${Object.entries(mode === 'dark' ? DARK : LIGHT).map(([name, value]) => `${name}: ${value};`).join(' ')} --cds-clay: #d97757 }
+  html, body { height: 100% }
+  body { margin: 0; color: var(--cds-text-primary); font: 12px system-ui }
+  .dframe-root { --df-bg-page: hsl(from var(--cds-surface-1) h s l); display: flex; height: 100%; background: var(--cds-surface-0) }
+  nav { width: 150px; box-sizing: border-box; padding: 6px }
+  main { flex: 1; display: flex; min-width: 0; background: var(--df-bg-page) }
+  .dframe-pane { flex: 1; display: flex; min-width: 0 }
+  .tiles-slot { flex: 1; position: relative; min-width: 0 }
+  [data-tiles-viewport] .tiles-shell { box-sizing: border-box; position: absolute; inset: 0; display: grid; border: 0 solid var(--tile-shell-ground, transparent); background: var(--tile-shell-ground, transparent) }
+  [data-tiles-viewport] .tiles-shell[data-after-line-x] { border-inline-start-width: 1px }
+  .epitaxy-chat-panel { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+  .epitaxy-titlebar { height: 28px; padding: 0 8px; line-height: 28px; color: color-mix(in srgb, var(--cds-text-primary) 35%, transparent) }
+  .talk { flex: 1; padding: 8px 24px; min-height: 0 }
+  .muted { color: var(--cds-text-muted) }
+  .dock { padding: 0 24px }
+  .approval-dock { background: var(--epitaxy-transcript-surface, var(--cds-surface-1)) }
+  .wrap { display: flex; flex-direction: column; gap: 4px; padding-bottom: 4px }
+  .bg-surface-popover { border-radius: 14px; padding: 8px; background: var(--cds-surface-popover) }
+  .tools { color: var(--cds-text-muted) }
+  .terminal { padding: 8px; color: var(--cds-text-secondary) }
+  .group { border-radius: 8px; padding: 3px 6px }
+  .truncate { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+</style></head><body><div class="dframe-root">
+<nav>
+  <div class="group/section"><div data-row-key="label:project-/Users/me/alpha"><span>alpha</span></div>
+    <div data-row-key="code:a"><div class="group"><span data-row-label><span class="truncate">Alpha · First</span></span></div></div>
+    <div data-row-key="code:a2"><div class="group"><span data-row-label><span class="truncate">Alpha · Second</span></span></div></div></div>
+  <div class="group/section"><div data-row-key="label:project-/Users/me/beta"><span>beta</span></div>
+    <div data-row-key="code:b"><div class="group"><span data-row-label><span class="truncate">Beta · First</span></span></div></div></div>
+</nav>
+<main>${['a', 'b'].map(sid => `
+  <div class="dframe-pane"><div data-tiles-viewport style="display: flex; flex: 1; min-width: 0">
+    <div class="tiles-slot"><div class="tiles-shell" data-tile="chat" style="padding: ${pad}; ${ground}"><div style="display: contents">
+      <div class="epitaxy-chat-panel">
+        <div class="epitaxy-titlebar" data-session-id="${sid}">Title</div>
+        <div class="talk"><div data-cds="Prose">Words of the conversation</div><div class="muted">Faint words</div></div>
+        <div class="dock"><div class="approval-dock"><div class="epitaxy-prompt">
+          <div data-cds="ChatComposer" class="wrap"><div class="bg-surface-popover"><div contenteditable="true">Type here</div></div><div class="tools">tools</div></div>
+        </div></div></div>
+      </div></div></div></div>
+    <div class="tiles-slot"><div class="tiles-shell" data-tile="terminal" data-after-line-x style="--tile-shell-ground: var(--df-bg-page, var(--cds-surface-1))"><div class="terminal">Terminal</div></div></div>
+  </div></div>`).join('')}
+</main></div></body></html>`
+
+  const CASES = {
+    'dark': ['Healthy, dark: two repos side by side, each with a Terminal beside it', {}],
+    'light': ['Healthy, light', { mode: 'light' }],
+    'flush': ['Healthy: a tile with no padding around its window', { pad: '0' }],
+    'closed': ['Changed: the tile no longer takes its background from --tile-page-ground', { ground: '--tile-shell-ground: var(--df-bg-page)' }],
+    'off': ['Healthy, then turned off: the app\'s own look', {}],
+  }
+  let script = window.__TINT_SRC ?? await fetch('/' + (new URLSearchParams(location.search).get('src') || 'desktop/tint.js')).then(r => r.text())
+  for (const [part, value] of [['REPOS', REPOS], ['ROOMS', ROOMS]]) script = script.replace(`/*${part}*/{}/*${part}*/`, () => `/*${part}*/${JSON.stringify(value)}/*${part}*/`)
+
+  const frames = {}
+  for (const [key, [caption, options]] of Object.entries(CASES)) {
+    const figure = document.createElement('figure')
+    const frame = document.createElement('iframe')
+    figure.append(Object.assign(document.createElement('figcaption'), { textContent: caption }), frame)
+    document.body.append(figure)
+    const loaded = new Promise(done => frame.addEventListener('load', done, { once: true }))
+    frame.srcdoc = page(options)
+    await loaded
+    const win = frame.contentWindow
+    const before = new Map([...win.document.querySelectorAll('[style]')].map(el => [el, el.style.cssText]))   // as the browser writes it back
+    let answer = ''
+    try { answer = String(win.eval(script)) } catch (error) { answer = `threw: ${error.message}` }
+    frames[key] = { win, doc: win.document, answer, before, mode: options.mode ?? 'dark' }
+  }
+  const result = Object.assign(document.createElement('pre'), { id: 'result', textContent: 'running…' })
+  document.body.append(result)
+  const wait = ms => new Promise(done => setTimeout(done, ms))
+  await wait(4500)   // longer than the script waits before it puts its line on the page
+
+  // Colors as the page shows them: [r, g, b, alpha 0..1], a see-through one laid over what is under it.
+  const dab = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
+  const rgba = css => { dab.clearRect(0, 0, 1, 1); dab.fillStyle = '#000'; dab.fillStyle = css; dab.fillRect(0, 0, 1, 1); const [r, g, b, a] = dab.getImageData(0, 0, 1, 1).data; return [r, g, b, a / 255] }
+  const over = (top, back) => [0, 1, 2].map(i => top[i] * top[3] + back[i] * (1 - top[3]))
+  const hex = c => '#' + c.slice(0, 3).map(v => Math.round(v).toString(16).padStart(2, '0')).join('')
+  const light = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+  const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
+  const look = el => el.ownerDocument.defaultView.getComputedStyle(el)
+  // The solid color behind a box: every background from it outward, laid over each other.
+  const backOf = el => {
+    const layers = []
+    for (let at = el; at; at = at.parentElement) { const c = rgba(look(at).backgroundColor); if (c[3] > 0) layers.push(c); if (c[3] === 1) break }
+    return layers.reverse().reduce((back, layer) => over(layer, back), [0, 0, 0])
+  }
+  const inkOn = (el, back = backOf(el)) => ratio(over(rgba(look(el).color), back), back)
+  const tint = key => frames[key].win.__windowTint
+  const health = key => Object.keys(tint(key)?.health ?? { 'no health report': 1 })
+  const line = key => tint(key)?.notice ?? '(no notice)'
+  const all = (key, selector) => [...frames[key].doc.querySelectorAll(selector)]
+  const outlined = key => all(key, '*').filter(el => el.style.outline && el.style.outline !== 'none')
+  const MARKS = '[data-wt-tint], [data-wt-win], [data-wt-ring], [data-wt-row], [data-wt-open], [data-wt-pill], [data-wt-icon], [data-wt-band]'
+  const lines = []
+  let isPass = true
+  const check = (name, ok, seen) => {
+    if (!ok) isPass = false
+    lines.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `  (seen: ${seen})`}`)
+  }
+
+  for (const key of ['dark', 'light', 'flush']) {
+    const { doc, answer, mode } = frames[key]
+    const own = hex(rgba((mode === 'dark' ? DARK : LIGHT)['--cds-surface-1']))
+    const talks = all(key, '.talk').map(el => hex(backOf(el)))
+    check(`${key}: both windows colored, nothing reported`, answer.includes('2 of 2 window(s) colored') && !answer.includes('⚠️') && health(key).length === 0 && line(key) === '', `${answer} | ${health(key)} | ${line(key)}`)
+    check(`${key}: each conversation shows its window's tint`, talks.every(color => color !== own) && talks[0] !== talks[1], `${talks.join(' ')} app ${own}`)
+    const edges = all(key, '.tiles-shell[data-tile="chat"]').map(shell => [hex(rgba(look(shell).backgroundColor)), hex(backOf(shell.querySelector('.talk')))])
+    check(`${key}: the tint reaches the tile's edge (no strip in the app's color around the window)`, edges.every(([tile, talk]) => tile === talk), edges.map(pair => pair.join(' / ')).join(', '))
+    const bottoms = all(key, '.approval-dock').map(el => hex(backOf(el)))
+    check(`${key}: the bottom area has the window's tint too (no block in the app's color)`, bottoms.join() === talks.join() && all(key, '.dock, .approval-dock, .epitaxy-prompt').every(el => !el.style.backgroundColor), `${bottoms.join(' ')} | conversation ${talks.join(' ')}`)
+    const terminals = all(key, '.tiles-shell[data-tile="terminal"]').map(el => hex(rgba(look(el).backgroundColor)))
+    check(`${key}: the Terminal beside a window keeps the app's color`, terminals.every(color => color === own), `${terminals.join(' ')} app ${own}`)
+    const kept = all(key, '.tiles-shell[data-tile="chat"]').every(el => el.getAttribute('style').includes(GROUND))
+    check(`${key}: the app's own line on the tile is still there`, kept, all(key, '.tiles-shell[data-tile="chat"]').map(el => el.getAttribute('style')).join(' | '))
+    const weak = []
+    for (const el of all(key, '[data-cds="Prose"], [contenteditable]')) if (inkOn(el) < 4.5) weak.push(`${el.textContent}: ${inkOn(el).toFixed(2)}`)
+    // The app's faint text: what it has on the app's own page, less 6% at most.
+    for (const el of all(key, '.muted')) { const had = inkOn(el, rgba(own).slice(0, 3)); if (inkOn(el) < Math.min(4.5, had * 0.94) - 0.02) weak.push(`${el.textContent}: ${inkOn(el).toFixed(2)}, the app has ${had.toFixed(2)}`) }
+    check(`${key}: the app's text reads on the tint (4.5; its faint text as in the app, 6% less at most)`, weak.length === 0, weak.join('; '))
+    const boxes = outlined(key)
+    check(`${key}: the outline is on the rounded text box only`, boxes.length === 1 && boxes[0].matches('.bg-surface-popover'), boxes.map(el => el.className || el.tagName).join(', ') || 'none')
+    // The ring is a layer on a box around the window, set in from that box's edges.
+    const rings = all(key, '[data-wt-ring]')
+    const ringBox = el => { const r = el.getBoundingClientRect(), at = side => parseFloat(el.style.getPropertyValue(`--wt-${side}`)); return [r.left + at('l'), r.top + at('t'), r.right - at('r'), r.bottom - at('b')] }
+    const tiles = all(key, '.tiles-shell[data-tile="chat"]').map(el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom] })
+    const isOnTile = rings.length === 2 && rings.every((el, i) => ringBox(el).every((edge, side) => Math.abs(edge - tiles[i][side]) <= 1))
+    check(`${key}: a ring on each window's tile, the strong one on the window you are in`, rings.map(el => el.style.getPropertyValue('--wt-ring-w')).sort().join() === '1px,2.5px' && isOnTile, `${rings.map(el => `${el.style.getPropertyValue('--wt-ring-w')} at ${ringBox(el).map(Math.round)}`).join(', ')} | tiles ${tiles.map(tile => tile.map(Math.round)).join(' ; ')}`)
+    for (const name of ['alpha', 'beta']) {
+      const heading = all(key, 'nav [data-row-key^="label:"] span').find(el => el.textContent.includes(name))
+      check(`${key}: the repo name "${name}" is colored and reads (4.5)`, !!heading.style.color && inkOn(heading) >= 4.5, `${heading.style.color} ${heading.style.color && inkOn(heading).toFixed(2)}`)
+    }
+  }
+
+  // Changed page: the tile takes no color from this script any more. No window keeps a tint,
+  // the rest is drawn, one line says so.
+  const closedOwn = hex(rgba(DARK['--cds-surface-1']))
+  check('tile closed: no window keeps a tint, the app\'s color is back', health('closed').join() === 'tint' && all('closed', '[data-wt-tint]').length === 0 && all('closed', '.talk').every(el => hex(backOf(el)) === closedOwn), `${health('closed')} | ${all('closed', '[data-wt-tint]').length} tinted | ${all('closed', '.talk').map(el => hex(backOf(el))).join(' ')}`)
+  check('tile closed: rings and sidebar are still drawn', all('closed', '[data-wt-ring]').length === 2 && all('closed', '[data-wt-pill]').length === 2, `${all('closed', '[data-wt-ring]').length} rings, ${all('closed', '[data-wt-pill]').length} threads`)
+  check('tile closed: the page says so', line('closed').includes('the window tint is off'), line('closed'))
+
+  // Quiet: a page that does not change is not painted over and over (no flicker).
+  const before = Object.fromEntries(Object.keys(CASES).map(key => [key, tint(key)?.paints]))
+  await wait(4000)
+  const restless = Object.keys(CASES).filter(key => !(tint(key)?.paints <= before[key] + 1))
+  check('no repaint loop while the page is still', restless.length === 0, restless.map(key => `${key}: ${before[key]} to ${tint(key)?.paints}`).join(', '))
+
+  // Off: the page as the app drew it, every line the app wrote on a box as it was.
+  tint('off')?.off()
+  const changed = all('off', '*').filter(el => el.style.cssText !== (frames.off.before.get(el) ?? '')).map(el => `${el.className || el.tagName}: ${el.style.cssText}`)
+  const left = all('off', `${MARKS}, #window-tint, #window-tint-notice, #window-tint-probe`).length
+  check('off() leaves nothing behind', left === 0 && changed.length === 0, `${left} marks | ${changed.join(' | ')}`)
+
+  document.title = isPass ? 'PASS' : 'FAIL'
+  result.textContent = lines.join('\n')
+})().catch(error => {
+  document.title = 'FAIL'
+  const result = document.getElementById('result') ?? document.body.appendChild(Object.assign(document.createElement('pre'), { id: 'result' }))
+  result.textContent = `FAIL  ${error.stack}`
+})
+</script>
+</body>
+</html>

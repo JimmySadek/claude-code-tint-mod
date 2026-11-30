@@ -4,17 +4,22 @@ All notable changes to this mod. Versions follow [semantic versioning](https://s
 
 ## [Unreleased]
 
-Repair of the desktop tint for Claude desktop 6.28899.6. Not released yet, and not yet proven in the real app.
+Repair of the desktop tint for Claude desktop 6.28899.6. Not released yet. Fitted to three snapshots of the real app's page (1 December 2026) and checked on their redrawn copies; not yet seen in the real app itself.
 
 ### Fixed
 - **A changed app layout no longer leaves a half-drawn tint.** On Claude desktop 6.28899.6 the 2.0.0 script tinted the top bar but not the conversation, and drew a square outline around the message box. The script now checks each part it needs at every repaint, and checks the result on the page. A part that fails is switched off as a whole: the app's own look stays there.
 - **Text stays readable on a tinted window.** The tint is now the app's own surface color with a little of the repository's hue and a small step in lightness, and the step is taken back until the app's text keeps a contrast of 4.5 (or what the app itself has, when that is lower). On the mock of the new layout, 2.0.0 left muted text at 4.29 and 3.77.
 - **Repository names in the sidebar stay readable.** A name in its repository's color is moved in lightness until it has a contrast of 4.5 on the sidebar. 2.0.0 drew a dark blue name at 1.49 on the dark sidebar.
+- **A window is tinted on Claude desktop 6.28899.6.** There a window and every box in it are see-through, and the tile around the window paints its background. The tint now goes on the box that paints the window, found by how it is drawn, through the app's own variable for it (`--tile-page-ground`). The app's own line on the tile is not overwritten. The Terminal beside a window keeps the app's color.
+- **The app's see-through text colors are read.** 6.28899.6 writes its text in white or black with an alpha (`--cds-text-primary: #ffffffed`). The first repair read solid colors only, found no text color, and switched everything off in the real app. A text color is now read with its alpha and judged as it looks on the surface under it.
+- **A light repository color gets its tint on the dark page.** The app's faint text reads at 3.8 on its own dark page, and a little less on any colored page whatever the lightness. It may now lose 6% of its contrast at most. Asking it to lose nothing left a light color with no tint at all. Text that reads at 4.5 or more still keeps 4.5.
+- **No dark block under the message box.** Where a tile paints the window, the tint runs through the bottom area. The ring sits on the tile's own edge.
 - **The outline sits on the message box itself.** The box is found by its shape, the rounded box drawn around the text input, and no longer by a class name of the app.
 
 ### Added
 - **One plain line when something is off.** A part that stays off for three seconds puts one line at the bottom of the app: what is not drawn, and that the Claude app changed its layout. The same words end the script's answer in the Console. The × hides the line until it changes.
 - **Page checks without the app.** `node tests/page/run.mjs` runs `desktop/tint.js` on mock pages in headless Chromium: light and dark, a healthy page, and one page per broken part. 2.0.0 fails 19 to 20 of the checks in `tests/page/layout-check.html`; this script passes all of them.
+- **A check on the real page.** `node tests/page/real-page.mjs <scan.json>` runs the script on a redrawn snapshot of your own app and reports each window, the ring, the sidebar and the text contrast. `tests/page/tiles-6x.html` is a mock built from what the snapshots measured; the script before this fit fails 21 of its checks.
 - **Scan, version 2.** `/mod_tint css scan` now copies a snapshot that can be redrawn outside the app (`tests/page/replica.mjs`), with conversation text replaced by "x" letters. It also records which parts the self-check switched off.
 
 ### Changed

@@ -4,7 +4,7 @@ All notable changes to this mod. Versions follow [semantic versioning](https://s
 
 ## [2.0.1] - 2026-12-01
 
-Repair of the desktop tint for Claude desktop 6.28899.6. Fitted to three snapshots of the real app's page (1 December 2026) and checked on their redrawn copies. Seen in the real app in dark mode with one window. Light mode and two windows side by side were checked on the redrawn copies only.
+Repair of the desktop tint for Claude desktop 6.28899.6. Fitted to three snapshots of the real app's page (1 December 2026) and checked on their redrawn copies. Seen in the real app on 1 December 2026: dark mode with one window, and dark and light mode with two windows of two repositories at once. Opening and closing a side panel was not tried on its own.
 
 ### Fixed
 - **A changed app layout no longer leaves a half-drawn tint.** On Claude desktop 6.28899.6 the 2.0.0 script tinted the top bar but not the conversation, and drew a square outline around the message box. The script now checks each part it needs at every repaint, and checks the result on the page. A part that fails is switched off as a whole: the app's own look stays there.
